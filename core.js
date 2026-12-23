@@ -128,5 +128,25 @@
     return { v: 1, cycle: Math.max(a.cycle, b.cycle), seen: seen.slice(), hist, cur };
   }
 
-  root.Core = { NB_FAUTES, norme, phraseValide, correcte, tirer, reperees, noteReperage, bonneReponse, noteCorrection, comparer, morceaux, fusion };
+  // Objectif : dépasser 15/20 (ou les trois quarts des points si l'appareil n'a pas de voix pour la dictée).
+  const total = h => h.a + h.b + (h.c || 0);
+  const surCombien = h => h.c === null ? 10 : 20;
+  const reussie = h => total(h) / surCombien(h) > 0.75;
+
+  // Parties jouées depuis la dernière réussite, la réussite qui clôt la série comprise.
+  function serie(hist) {
+    let k = hist.length - 1;
+    while (k > 0 && !reussie(hist[k - 1])) k--;
+    return hist.slice(Math.max(0, k));
+  }
+
+  function message(hist) {
+    const s = serie(hist), d = s[s.length - 1], n = s.length;
+    const notes = s.slice(-10).map(h => `${total(h)}/${surCombien(h)}`).join(', ');
+    return `Les 5 fautes : j'ai eu ${total(d)}/${surCombien(d)} !\n`
+      + `Fautes trouvées ${d.a}/5, corrigées ${d.b}/5${d.c === null ? '' : `, dictée ${d.c}/10`}.\n`
+      + (n === 1 ? 'Réussi du premier coup.' : `Réussi en ${n} parties${n > 10 ? ', les 10 dernières' : ''} : ${notes}.`);
+  }
+
+  root.Core = { total, surCombien, reussie, serie, message, NB_FAUTES, norme, phraseValide, correcte, tirer, reperees, noteReperage, bonneReponse, noteCorrection, comparer, morceaux, fusion };
 })(globalThis);

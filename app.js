@@ -98,6 +98,13 @@ function mur(classe, contenu, balise = 'button') {
 }
 function etape(nom) { S.cur.etape = nom; prevenu = false; sauver(); afficher(); scene.scrollTop = 0; }
 
+/* ---------- Envoi du score : l'enfant choisit lui-même le contact, aucun numéro n'est dans le jeu ---------- */
+function envoi() {
+  const t = encodeURIComponent(C.message(S.hist)), ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  const wa = ios && !window.claude ? 'whatsapp://send?text=' + t : 'https://wa.me/?text=' + t;
+  return `<div class="envoi"><a class="go" id="whatsapp" href="${wa}">WhatsApp</a><a class="go" id="sms" href="sms:${ios ? '&' : '?'}body=${t}">SMS</a></div>`;
+}
+
 /* ---------- Accueil ---------- */
 function roue() {
   const mots = ['é', 'er', 'à', 'ont', 'ces', 'ez', 'où', ',', 'est', 'ait', 'peu', 's'], coul = ['#1f3fd0', '#fff', '#c9202f', '#ff8a1f', '#15205c', '#fff'];
@@ -111,15 +118,16 @@ function roue() {
 }
 function accueil() {
   tete.innerHTML = '';
-  const h = S.hist, total = x => x.a + x.b + (x.c || 0);
+  const h = S.hist, total = C.total, gagne = h.length > 0 && C.reussie(h[h.length - 1]), enSerie = h.length > 0 && !gagne;
   const pleines = h.filter(x => x.c !== null);
   const vues = S.seen.filter(id => parId.has(id)).length;
-  scene.innerHTML = `<div class="accueil"><h1>Les 5 fautes</h1><p class="sous">Cinq fautes se cachent dans la phrase. Trouve-les, corrige-les, puis écris la dictée.</p>${roue()}</div>`;
+  scene.innerHTML = `<div class="accueil"><h1>Les 5 fautes</h1><p class="sous">Cinq fautes se cachent dans la phrase. Trouve-les, corrige-les, puis écris la dictée.</p>${enSerie ? `<p class="but">Objectif : plus de 15/20. Dernière note : ${total(h[h.length - 1])}/${C.surCombien(h[h.length - 1])}.</p>` : ''}${roue()}</div>`;
   pied.className = '';
   pied.innerHTML = (h.length ? `<ul class="chiffres"><li><b>${h.length}</b>partie${h.length > 1 ? 's' : ''}</li>${pleines.length ? `<li><b>${Math.max(...pleines.map(total))}/20</b>record</li>` : ''}<li><b>${vues}/${phrases.length}</b>phrases vues</li></ul>` : '')
-    + `<button class="go" id="jouer">${S.cur ? 'Reprendre la partie' : 'Jouer'}</button>`;
+    + `<button class="go" id="jouer">${S.cur && S.cur.etape !== 'bilan' ? 'Reprendre la partie' : enSerie ? 'Continuer' : 'Jouer'}</button>` + (gagne && !S.cur ? '<div id="envoi"><button class="go doux" id="renvoyer">Envoyer mon dernier score</button></div>' : '');
+  if ($('renvoyer')) $('renvoyer').onclick = () => { $('envoi').innerHTML = envoi(); };
   $('jouer').onclick = () => {
-    if (S.cur) return afficher();
+    if (S.cur && S.cur.etape !== 'bilan') return afficher();
     const calme = matchMedia('(prefers-reduced-motion: reduce)').matches;
     $('tourne').style.setProperty('--a', 360 + Math.round(Math.random() * 11) * 30 + 'deg');
     $('jouer').disabled = true; setTimeout(nouvelle, calme ? 0 : 950);
@@ -285,12 +293,12 @@ function dictee_corrigee() {
   boutonPied('Voir mon score', () => etape('bilan'));
 }
 function bilan() {
-  const c = S.cur, p = phrase(), a = C.noteReperage(p, c.sel), b = C.noteCorrection(p, c.rep), n = a + b + (c.note || 0), sur = c.note === null ? 10 : 20, part = n / sur;
+  const c = S.cur, h = S.hist.find(x => x.t === c.t), n = C.total(h), sur = C.surCombien(h), gagne = C.reussie(h), essais = C.serie(S.hist).length;
   tete.innerHTML = '';
-  scene.innerHTML = `<div class="bilan"><h1>${part === 1 ? 'Parfait !' : part >= .75 ? 'Très bien !' : part >= .5 ? 'Bien joué !' : 'Partie finie'}</h1><p class="gros">${n}<small>/${sur}</small></p><table><tr><td>Fautes trouvées</td><td>${a}/5</td></tr><tr><td>Fautes corrigées</td><td>${b}/5</td></tr>${c.note === null ? '' : `<tr><td>Dictée</td><td>${c.note}/10</td></tr>`}</table></div>`;
-  pied.className = ''; pied.innerHTML = '<button class="go" id="rejouer">Nouvelle phrase</button><button class="go doux" id="fin">Accueil</button>';
-  $('rejouer').onclick = nouvelle;
-  $('fin').onclick = () => { S.cur = null; sauver(); accueil(); };
+  scene.innerHTML = `<div class="bilan"><h1>${n === sur ? 'Parfait !' : gagne ? 'Objectif atteint !' : 'Encore une !'}</h1><p class="gros">${n}<small>/${sur}</small></p>
+  <p class="consigne">${gagne ? (essais > 1 ? `Réussi en ${essais} parties. ` : 'Réussi du premier coup. ') + 'Envoie ton score\u00a0:' : `Il faut plus de ${sur === 20 ? '15/20' : '7,5/10'} pour finir. ${essais > 1 ? `${essais} parties jouées, continue.` : 'Continue avec une autre phrase.'}`}</p>
+  ${gagne ? envoi() : ''}<table><tr><td>Fautes trouvées</td><td>${h.a}/5</td></tr><tr><td>Fautes corrigées</td><td>${h.b}/5</td></tr>${h.c === null ? '' : `<tr><td>Dictée</td><td>${h.c}/10</td></tr>`}</table></div>`;
+  boutonPied(gagne ? 'Terminer' : 'Nouvelle phrase', gagne ? () => { S.cur = null; sauver(); accueil(); } : nouvelle);
 }
 
 /* ---------- Clavier intégré : aucun champ natif, donc ni correction ni suggestion d'iOS ---------- */
