@@ -1,0 +1,373 @@
+{
+const C = globalThis.Core, $ = id => document.getElementById(id);
+const tete = $('tete'), scene = $('scene'), pied = $('pied');
+const CLE = 'les5fautes';
+const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+let phrases = [], parId = new Map();
+let S = { v: 1, cycle: 0, seen: [], hist: [], cur: null };
+let maj = false, symboles = false, curseur = 0, prevenu = false;
+
+/* ---------- Sauvegarde : sur l'appareil, et sur le compte quand la page est ouverte dans Claude ---------- */
+let lancee = false, docCompte = null, ecriture = null, aEcrire = false;
+function lireLocal() { try { return JSON.parse(localStorage.getItem(CLE)); } catch { return null; } }
+function sauver() {
+  if (S.cur) S.cur.maj = Date.now();
+  try { localStorage.setItem(CLE, JSON.stringify(S)); } catch { /* stockage refusé : la partie continue */ }
+  aEcrire = true; envoyer();
+}
+function envoyer() {
+  if (!docCompte || ecriture || !aEcrire) return;
+  ecriture = setTimeout(async () => {
+    aEcrire = false;
+    try { await docCompte.set({ json: JSON.stringify(S) }); } catch { /* repris à la prochaine action */ }
+    ecriture = null; envoyer();
+  }, 1200);
+}
+async function brancherCompte() {
+  if (!window.claude?.use) return;
+  try {
+    const [db, user] = await Promise.all([claude.use('db'), claude.use('user')]);
+    const id = await user?.id?.();
+    if (!db || !id) return;
+    const d = db.doc('data/users/' + id + '/partie');
+    // on attend la réponse du serveur, pas la copie locale, avant d'écrire par-dessus
+    const snap = await new Promise((oui, non) => {
+      let fini, ok = false;
+      fini = d.onSnapshot(x => { if (x.metadata.fromCache || ok) return; ok = true; oui(x); fini?.(); }, non);
+      if (ok) fini();
+    });
+    const enCours = lancee && S.cur;
+    if (snap.exists) S = C.fusion(S, JSON.parse(snap.data().json));
+    if (enCours) S.cur = enCours;
+    docCompte = d; sauver();
+  } catch { /* hors ligne ou non connecté : sauvegarde sur l'appareil seulement */ }
+}
+
+/* ---------- Voix ---------- */
+const synth = window.speechSynthesis;
+let voix = null, parole = null, parle = false;
+function choisirVoix() {
+  const l = (synth?.getVoices() || []).filter(v => /^fr/i.test(v.lang));
+  const fantaisie = /eddy|flo\b|grand|reed|rocko|sandy|shelley/i;
+  const pts = v => (/fr[-_]FR/i.test(v.lang) ? 4 : 0) + (/premium/i.test(v.name + v.voiceURI) ? 3 : /enhanced|améliorée/i.test(v.name + v.voiceURI) ? 2 : 0) - (fantaisie.test(v.name) ? 6 : 0);
+  voix = l.sort((a, b) => pts(b) - pts(a))[0] || null;
+}
+if (synth) { choisirVoix(); synth.addEventListener?.('voiceschanged', choisirVoix); }
+function dire(texte) {
+  synth.cancel();
+  const u = parole = new SpeechSynthesisUtterance(texte); // gardé en mémoire : sinon iOS perd la fin de lecture
+  u.lang = 'fr-FR'; if (voix) u.voice = voix;
+  u.rate = S.cur?.lent ? 0.6 : 0.88;
+  const fin = e => {
+    if (parole !== u) return;
+    parle = false; radio();
+    if (e.type === 'error' && !/interrupted|canceled/.test(e.error)) annoncer('La voix ne répond pas. Touche encore une fois.');
+  };
+  u.onend = fin; u.onerror = fin;
+  parle = true; synth.speak(u); radio();
+}
+const taire = () => { parole = null; parle = false; synth?.cancel(); };
+
+/* ---------- Petits outils ---------- */
+let minuteur;
+function annoncer(t) {
+  const a = $('annonce'); a.textContent = t; a.classList.add('vu');
+  clearTimeout(minuteur); minuteur = setTimeout(() => a.classList.remove('vu'), 2800);
+}
+const visible = t => t.trim() || '';
+const dansGap = t => t.trim() || '␣';
+const phrase = () => parId.get(S.cur.id);
+const estVide = i => i % 2 === 1;
+function entete(titre, pts) {
+  tete.innerHTML = `<button id="retour" aria-label="Retour à l'accueil"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4 7 12l8 8"/></svg></button><h1>${titre}</h1><span class="pts">${pts}</span>`;
+  $('retour').onclick = () => { taire(); accueil(); };
+}
+function boutonPied(texte, action) {
+  pied.className = ''; pied.innerHTML = `<button class="go" id="suivant">${texte}</button>`;
+  $('suivant').onclick = action;
+}
+function mur(classe, contenu, balise = 'button') {
+  const t = phrase().tokens; let h = '';
+  const tuile = i => {
+    const nom = estVide(i) ? `Espace ${visible(t[i]) ? 'avec ' + visible(t[i]) + ' ' : ''}après ${t[i - 1]}` : t[i];
+    const [c, actif] = classe(i);
+    return `<${balise === 'button' && actif ? 'button' : 'span'} class="t ${estVide(i) ? 'vide' : 'mot'} ${c}" data-i="${i}" aria-label="${esc(nom)}">${esc(contenu ? contenu(i) : estVide(i) ? visible(t[i]) : t[i])}</${balise === 'button' && actif ? 'button' : 'span'}>`;
+  };
+  for (let i = 0; i < t.length; i += 2) h += `<span class="duo">${tuile(i)}${tuile(i + 1)}</span>`;
+  return `<div class="mur">${h}</div>`;
+}
+function etape(nom) { S.cur.etape = nom; prevenu = false; sauver(); afficher(); scene.scrollTop = 0; }
+
+/* ---------- Accueil ---------- */
+function roue() {
+  const mots = ['é', 'er', 'à', 'ont', 'ces', 'ez', 'où', ',', 'est', 'ait', 'peu', 's'], coul = ['#1f3fd0', '#fff', '#c9202f', '#ff8a1f', '#15205c', '#fff'];
+  const n = mots.length, r = 240, p = a => [250 + r * Math.sin(a), 250 - r * Math.cos(a)].map(x => x.toFixed(1)).join(' ');
+  const parts = mots.map((m, k) => {
+    const a = (k - .5) * 2 * Math.PI / n, b = (k + .5) * 2 * Math.PI / n, c = coul[k % 6];
+    return `<path d="M250 250 L${p(a)} A${r} ${r} 0 0 1 ${p(b)}Z" fill="${c}"/><text x="250" y="70" transform="rotate(${k * 360 / n} 250 250)" text-anchor="middle" font-size="42" font-weight="800" fill="${c === '#fff' || c === '#ff8a1f' ? '#15205c' : '#fff'}">${m}</text>`;
+  }).join('');
+  const clous = mots.map((_, k) => `<circle cx="250" cy="10" r="6" fill="#ffc928" transform="rotate(${(k + .5) * 360 / n} 250 250)"/>`).join('');
+  return `<div class="roue" aria-hidden="true"><svg viewBox="0 -24 500 524"><circle cx="250" cy="262" r="250" fill="#d79f00"/><g class="tourne" id="tourne"><circle cx="250" cy="250" r="250" fill="#15205c"/>${parts}${clous}<circle cx="250" cy="250" r="62" fill="#ffc928" stroke="#15205c" stroke-width="10"/><text x="250" y="272" text-anchor="middle" font-size="62" font-weight="800" fill="#15205c">5</text></g><path d="M230 -22h40l-20 48z" fill="#c9202f" stroke="#15205c" stroke-width="5" stroke-linejoin="round"/></svg></div>`;
+}
+function accueil() {
+  tete.innerHTML = '';
+  const h = S.hist, total = x => x.a + x.b + (x.c || 0);
+  const pleines = h.filter(x => x.c !== null);
+  const vues = S.seen.filter(id => parId.has(id)).length;
+  scene.innerHTML = `<div class="accueil"><h1>Les 5 fautes</h1><p class="sous">Cinq fautes se cachent dans la phrase. Trouve-les, corrige-les, puis écris la dictée.</p>${roue()}</div>`;
+  pied.className = '';
+  pied.innerHTML = (h.length ? `<ul class="chiffres"><li><b>${h.length}</b>partie${h.length > 1 ? 's' : ''}</li>${pleines.length ? `<li><b>${Math.max(...pleines.map(total))}/20</b>record</li>` : ''}<li><b>${vues}/${phrases.length}</b>phrases vues</li></ul>` : '')
+    + `<button class="go" id="jouer">${S.cur ? 'Reprendre la partie' : 'Jouer'}</button>`;
+  $('jouer').onclick = () => {
+    if (S.cur) return afficher();
+    const calme = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    $('tourne').style.setProperty('--a', 360 + Math.round(Math.random() * 11) * 30 + 'deg');
+    $('jouer').disabled = true; setTimeout(nouvelle, calme ? 0 : 950);
+  };
+}
+function nouvelle() {
+  const ids = phrases.map(p => p.id);
+  const id = C.tirer(S, ids);
+  const dictee = C.tirer(S, ids, [id]);
+  S.cur = { t: Date.now(), id, dictee, etape: 'reperer', sel: [], rep: {}, actif: null, texte: '', lent: false, bout: 0 };
+  etape('reperer');
+}
+
+/* ---------- 1. Repérer ---------- */
+function reperer() {
+  const c = S.cur;
+  entete('Trouve les 5 fautes', '');
+  scene.innerHTML = `<p class="consigne">Touche les mots faux, et les espaces où la ponctuation est fausse.</p><div class="plateau"><div class="lampes" id="lampes" role="img"></div>${mur(i => [c.sel.includes(i) ? 'choisi' : '', true])}</div>`;
+  const lampes = () => {
+    $('lampes').innerHTML = Array.from({ length: 5 }, (_, k) => `<i class="${k < c.sel.length ? 'on' : ''}"></i>`).join('');
+    $('lampes').setAttribute('aria-label', c.sel.length + ' choix sur 5');
+  };
+  lampes();
+  scene.querySelectorAll('.mur button').forEach(b => {
+    b.setAttribute('aria-pressed', c.sel.includes(+b.dataset.i));
+    b.onclick = () => {
+      const i = +b.dataset.i, k = c.sel.indexOf(i);
+      if (k >= 0) c.sel.splice(k, 1);
+      else if (c.sel.length < 5) c.sel.push(i);
+      else {
+        annoncer('Tu as déjà 5 choix. Touche une tuile jaune pour la retirer.');
+        b.classList.remove('secoue'); void b.offsetWidth; b.classList.add('secoue'); return;
+      }
+      prevenu = false;
+      b.classList.toggle('choisi', k < 0); b.setAttribute('aria-pressed', k < 0); lampes(); sauver();
+    };
+  });
+  boutonPied('Suivant', () => {
+    const m = 5 - c.sel.length;
+    if (m && !prevenu) { prevenu = true; return annoncer(`Il y a 5 fautes : encore ${m} à choisir. Touche encore Suivant pour passer quand même.`); }
+    etape('reperees');
+  });
+}
+function reperees() {
+  const c = S.cur, p = phrase(), n = C.noteReperage(p, c.sel), fautes = p.errors.map(e => e.i), trouvees = C.reperees(p, c.sel);
+  const voisins = new Set(p.errors.flatMap(e => e.also || []).filter(i => c.sel.includes(i) && !fautes.includes(i))), trop = c.sel.some(i => !fautes.includes(i) && !voisins.has(i));
+  entete('Fautes repérées', '');
+  scene.innerHTML = `<p class="score"><strong>${n}<small>/5</small></strong><span>${['Regarde bien où elles étaient.', 'Une de trouvée, regarde les autres.', 'Regarde celles qui t’ont échappé.', 'Bien vu, il en manquait deux.', 'Très bien, il n’en manquait qu’une !', 'Bravo, aucune ne t’a échappé !'][n]}</span></p><div class="plateau">${mur(i => [fautes.includes(i) ? (trouvees.has(i) ? 'trouve' : 'rate') : voisins.has(i) ? 'voisin' : c.sel.includes(i) ? 'trop' : '', false])}</div>
+  <ul class="legende">${n ? '<li><b style="background:var(--vert)"></b>Trouvée</li>' : ''}${voisins.size ? '<li><b style="background:#a9e3c2;box-shadow:inset 0 0 0 2px var(--vert)"></b>Bien vu : c’est la même faute</li>' : ''}${n < 5 ? '<li><b style="background:var(--orange);box-shadow:inset 0 0 0 2px var(--nuit)"></b>Oubliée</li>' : ''}${trop ? '<li><b style="background:#8ea2f4"></b>Pas une faute</li>' : ''}</ul>`;
+  boutonPied('Corriger les 5 fautes', () => { c.actif = fautes.slice().sort((a, b) => a - b)[0]; etape('corriger'); });
+}
+
+/* ---------- 2. Corriger ---------- */
+function corriger() {
+  const c = S.cur, p = phrase(), t = p.tokens, fautes = p.errors.map(e => e.i).sort((a, b) => a - b);
+  if (!fautes.includes(c.actif)) c.actif = fautes[0];
+  curseur = (c.rep[c.actif] || '').length; symboles = estVide(c.actif); maj = false;
+  entete('Corrige', '');
+  scene.innerHTML = `<p class="consigne">Écris chaque correction, majuscule et accents compris.</p><div class="plateau" id="tab"></div>`;
+  const suivantVide = () => fautes.find(i => !(i in c.rep));
+  const dessiner = () => {
+    const s = c.rep[c.actif] || '', i = c.actif;
+    $('tab').innerHTML = mur(k => [!fautes.includes(k) ? '' : k === c.actif ? 'actif large' : c.rep[k] ? 'ecrit large' : 'afaire', fautes.includes(k)],
+      k => fautes.includes(k) && c.rep[k] ? (estVide(k) ? dansGap(c.rep[k]) : c.rep[k]) : estVide(k) ? visible(t[k]) : t[k]);
+    scene.querySelectorAll('.mur button').forEach(b => b.onclick = () => { valider(false); c.actif = +b.dataset.i; curseur = (c.rep[c.actif] || '').length; symboles = estVide(c.actif); maj = false; touches(); dessiner(); });
+    const montre = x => estVide(i) ? esc(x).replace(/ /g, '␣') : esc(x);
+    $('champ').innerHTML = `<s>${esc(estVide(i) ? t[i - 1] + ' ' + (visible(t[i]) || '…') + ' ' + (t[i + 1] || '') : t[i])}</s><span>${montre(s.slice(0, curseur))}<i class="curs"></i>${montre(s.slice(curseur))}</span>${estVide(i) && !s ? '<small>Signe, ou espace si rien</small>' : ''}`;
+    const reste = fautes.filter(k => !(k in c.rep) && k !== c.actif);
+    $('ok').textContent = reste.length ? 'OK' : 'Suivant';
+    scene.querySelector('.actif')?.scrollIntoView({ block: 'nearest' });
+  };
+  const valider = () => { if (!(c.actif in c.rep)) c.rep[c.actif] = ''; sauver(); };
+  const ok = () => {
+    valider();
+    const k = suivantVide();
+    if (k !== undefined) { c.actif = k; curseur = 0; symboles = estVide(k); maj = false; touches(); return dessiner(); }
+    const vides = fautes.filter(x => !c.rep[x]);
+    if (vides.length && !prevenu) {
+      prevenu = true; c.actif = vides[0]; curseur = 0; symboles = estVide(vides[0]); touches(); dessiner();
+      return annoncer(`Il reste ${vides.length} correction${vides.length > 1 ? 's' : ''} vide${vides.length > 1 ? 's' : ''}. Touche encore Suivant pour passer.`);
+    }
+    etape('corrigees');
+  };
+  clavier(`<div class="ligne"><div class="champ" id="champ" aria-label="Ta correction"></div><button class="ok" id="ok">OK</button></div>`, {
+    lire: () => c.rep[c.actif] || '', ecrire: s => { c.rep[c.actif] = s; prevenu = false; sauver(); }, dessiner, ok, max: 40 });
+}
+function corrigees() {
+  const c = S.cur, p = phrase(), t = p.tokens, n = C.noteCorrection(p, c.rep), a = C.noteReperage(p, c.sel);
+  const err = p.errors.slice().sort((x, y) => x.i - y.i), par = new Map(err.map(e => [e.i, e])), bon = e => C.bonneReponse(e, c.rep[e.i]);
+  const autour = (i, x) => estVide(i) ? `${t[i - 1]}${x.trim() ? (/^[,.…]/.test(x.trim()) ? '' : ' ') + x.trim() : ''} ${par.get(i + 1)?.right ?? t[i + 1] ?? ''}` : x;
+  entete('Correction', `${a + n}/10`);
+  scene.innerHTML = `<p class="score"><strong>${n}<small>/5</small></strong><span>${n === 5 ? 'Tout est juste !' : n > 2 ? 'Bien joué. Lis les explications.' : 'Lis les explications, elles vont t’aider.'}</span></p><div class="plateau">${mur(i => [par.has(i) ? (bon(par.get(i)) ? 'trouve large' : 'faux large') : '', false], i => estVide(i) ? visible(par.get(i)?.right ?? t[i]) : par.get(i)?.right ?? t[i])}</div>
+  <ul class="lecons">${err.map(e => {
+    const r = c.rep[e.i], j = bon(e);
+    return `<li><div class="r"><span class="${j ? 'juste' : 'du'}">${esc(autour(e.i, j && !estVide(e.i) ? r.trim() : e.right))}</span>${j ? '' : r ? `<s>${esc(autour(e.i, r))}</s>` : '<span style="font-size:15px;font-weight:500">pas de réponse</span>'}</div><p>${esc(e.why || '')}</p></li>`;
+  }).join('')}</ul>`;
+  boutonPied('Passer à la dictée', () => { curseur = 0; etape('dictee'); });
+}
+
+/* ---------- 3. Dictée ---------- */
+let bouts = [];
+function radio() {
+  const r = $('radio'); if (!r) return;
+  const c = S.cur;
+  r.innerHTML = `<button id="tout" class="${parle && c.mode === 'tout' ? 'on' : ''}">${parle && c.mode === 'tout' ? 'Arrêter' : 'Toute la phrase'}</button><button id="lent" aria-pressed="${!!c.lent}">Voix lente${c.lent ? ' : oui' : ''}</button>
+  <div class="trio"><button id="av" aria-label="Morceau précédent" ${c.bout ? '' : 'disabled'}>◀︎</button><button id="un" class="${parle && c.mode === 'un' ? 'on' : ''}">Morceau ${c.bout + 1} sur ${bouts.length}</button><button id="ap" aria-label="Morceau suivant" ${c.bout < bouts.length - 1 ? '' : 'disabled'}>▶︎</button></div>`;
+  const un = () => { c.mode = 'un'; dire(bouts[c.bout]); sauver(); };
+  $('tout').onclick = () => { if (parle && c.mode === 'tout') { taire(); return radio(); } c.mode = 'tout'; dire(C.correcte(parId.get(c.dictee)).join('')); };
+  $('un').onclick = un;
+  $('av').onclick = () => { c.bout--; un(); };
+  $('ap').onclick = () => { c.bout++; un(); };
+  $('lent').onclick = () => { c.lent = !c.lent; sauver(); if (parle) { taire(); } radio(); };
+}
+function dictee() {
+  const c = S.cur;
+  bouts = C.morceaux(C.correcte(parId.get(c.dictee)));
+  c.bout = Math.min(c.bout, bouts.length - 1);
+  entete('Dictée', '');
+  if (!synth || !window.SpeechSynthesisUtterance) {
+    scene.innerHTML = '<p class="consigne">Cet appareil n’a pas de voix pour dicter. La partie est notée sur 10.</p>';
+    return boutonPied('Voir mon score', () => { c.sansVoix = true; terminer(null); });
+  }
+  symboles = false; maj = false; curseur = c.texte.length;
+  scene.innerHTML = `<div class="radio" id="radio"></div><div class="feuille" id="feuille" aria-label="Ta dictée"></div><p class="note">La ponctuation est dite quand tu écoutes par morceaux. Monte le son du téléphone.</p>`;
+  radio();
+  const dessiner = () => {
+    const f = $('feuille'), l = [...c.texte].map((ch, k) => `${k === curseur ? '<i class="curs"></i>' : ''}<span data-k="${k}">${esc(ch)}</span>`).join('');
+    f.innerHTML = l + (curseur >= c.texte.length ? '<i class="curs"></i>' : '') + (c.texte ? '' : '<span class="aide"> Écoute, puis écris ici.</span>');
+    f.querySelector('.curs')?.scrollIntoView({ block: 'nearest' });
+  };
+  $('feuille').onclick = e => {
+    const k = e.target.dataset?.k;
+    if (k === undefined) curseur = c.texte.length;
+    else { const r = e.target.getBoundingClientRect(); curseur = +k + (e.clientX > r.left + r.width / 2 ? 1 : 0); }
+    dessiner();
+  };
+  const ok = () => {
+    if (!c.texte.trim() && !prevenu) { prevenu = true; return annoncer('Ta dictée est vide. Touche encore Suivant pour passer.'); }
+    taire(); const r = C.comparer(C.correcte(parId.get(c.dictee)).join(''), c.texte); terminer(r.note);
+  };
+  clavier('<div class="ligne" style="justify-content:flex-end;padding-bottom:6px"><button class="ok" id="ok" style="flex:1">Suivant</button></div>', {
+    lire: () => c.texte, ecrire: s => { c.texte = s; prevenu = false; sauver(); }, dessiner, ok, max: 400 });
+}
+function terminer(note) {
+  const c = S.cur, p = phrase();
+  if (!S.hist.some(h => h.t === c.t)) S.hist.push({ t: c.t, a: C.noteReperage(p, c.sel), b: C.noteCorrection(p, c.rep), c: note });
+  c.note = note; etape(note === null ? 'bilan' : 'dictee_corrigee');
+}
+function dictee_corrigee() {
+  const c = S.cur, p = parId.get(c.dictee), jus = C.correcte(p), r = C.comparer(jus.join(''), c.texte);
+  entete('Dictée corrigée', '');
+  // position de chaque piège dans la phrase, pour rappeler la règle quand il a été raté
+  let pos = 0; const pieges = jus.map((t, i) => { const d = pos; pos += t.length; const e = p.errors.find(x => x.i === i); return e && { e, d, f: pos }; }).filter(Boolean);
+  const vus = new Set(), rappels = [];
+  const texte = r.ops.map(o => {
+    const colle = /^[,.)…]$/.test(o.bon || o.lu) ? '' : ' ';
+    if (o.ok) return colle + `<span class="juste">${esc(o.bon)}</span>`;
+    const g = o.at >= 0 && pieges.find(x => o.at >= x.d && o.at < x.f);
+    if (g && !vus.has(g)) { vus.add(g); rappels.push([o, g.e]); }
+    return colle + (o.lu ? `<s>${esc(o.lu)}</s> ` : '') + (o.bon ? `<span class="du">${esc(o.bon)}</span>` : '');
+  }).join('');
+  scene.innerHTML = `<p class="score"><strong>${r.note}<small>/10</small></strong><span>${!c.texte.trim() ? 'Dictée non écrite.' : r.erreurs ? `${r.erreurs} erreur${r.erreurs > 1 ? 's' : ''}, un point chacune.` : 'Sans faute !'}</span></p><div class="copie">${texte}</div>${rappels.length && c.texte.trim() ? `<ul class="lecons">${rappels.map(([o, e]) => `<li><div class="r"><span class="du">${esc(o.bon)}</span></div><p>${esc(e.why || '')}</p></li>`).join('')}</ul>` : ''}`;
+  boutonPied('Voir mon score', () => etape('bilan'));
+}
+function bilan() {
+  const c = S.cur, p = phrase(), a = C.noteReperage(p, c.sel), b = C.noteCorrection(p, c.rep), n = a + b + (c.note || 0), sur = c.note === null ? 10 : 20, part = n / sur;
+  tete.innerHTML = '';
+  scene.innerHTML = `<div class="bilan"><h1>${part === 1 ? 'Parfait !' : part >= .75 ? 'Très bien !' : part >= .5 ? 'Bien joué !' : 'Partie finie'}</h1><p class="gros">${n}<small>/${sur}</small></p><table><tr><td>Fautes trouvées</td><td>${a}/5</td></tr><tr><td>Fautes corrigées</td><td>${b}/5</td></tr>${c.note === null ? '' : `<tr><td>Dictée</td><td>${c.note}/10</td></tr>`}</table></div>`;
+  pied.className = ''; pied.innerHTML = '<button class="go" id="rejouer">Nouvelle phrase</button><button class="go doux" id="fin">Accueil</button>';
+  $('rejouer').onclick = nouvelle;
+  $('fin').onclick = () => { S.cur = null; sauver(); accueil(); };
+}
+
+/* ---------- Clavier intégré : aucun champ natif, donc ni correction ni suggestion d'iOS ---------- */
+let K = null;
+const LETTRES = ['éèêàâçùûîô', 'azertyuiop', 'qsdfghjklm', '⇧wxcvbn\'⌫', '#-, .⏎'];
+const SIGNES = ['1234567890', ',;:.!?…-\'', '«»()ëïüœ⌫', '#, .⏎'];
+function clavier(haut, k) {
+  K = k; pied.className = 'clavier'; pied.innerHTML = haut + '<div id="touches"></div>';
+  $('ok').onclick = k.ok; touches(); k.dessiner();
+}
+function touches() {
+  const noms = { '⇧': 'Majuscule', '⌫': 'Effacer', '#': symboles ? 'Lettres' : 'Chiffres et signes', ' ': 'Espace', '⏎': 'Valider' };
+  $('touches').innerHTML = (symboles ? SIGNES : LETTRES).map((l, r) => '<div class="rang">' + [...l].map(t => {
+    const x = maj && /\p{L}/u.test(t) ? t.toUpperCase() : t;
+    const cl = t === ' ' ? 'esp' : '⇧⌫#⏎'.includes(t) ? 'f' + (t === '⇧' && maj ? ' maj' : '') : !symboles && !r ? 'acc' : '';
+    return `<button data-t="${esc(x)}" class="${cl}" aria-label="${esc(noms[t] || x)}">${t === '#' ? (symboles ? 'abc' : '?123') : t === ' ' ? 'espace' : t === '⏎' ? 'OK' : esc(x)}</button>`;
+  }).join('') + '</div>').join('');
+}
+function taper(t) {
+  if (!K) return;
+  const s = K.lire();
+  if (t === '⇧') { maj = !maj; return touches(); }
+  if (t === '#') { symboles = !symboles; return touches(); }
+  if (t === '⏎') return K.ok();
+  if (t === '⌫') { if (curseur) { K.ecrire(s.slice(0, curseur - 1) + s.slice(curseur)); curseur--; } return K.dessiner(); }
+  if (s.length >= K.max) return;
+  K.ecrire(s.slice(0, curseur) + t + s.slice(curseur)); curseur += t.length;
+  if (maj) { maj = false; touches(); }
+  K.dessiner();
+}
+let repete;
+const lacher = () => { clearTimeout(repete); clearInterval(repete); pied.querySelectorAll('.bas').forEach(b => b.classList.remove('bas')); };
+pied.addEventListener('pointerdown', e => {
+  const b = e.target.closest('[data-t]'); if (!b) return;
+  e.preventDefault(); lacher(); b.classList.add('bas'); const t = b.dataset.t;
+  if (t === '⌫') repete = setTimeout(() => { repete = setInterval(() => taper('⌫'), 80); }, 450);
+  if (t !== '⏎') taper(t);
+});
+pied.addEventListener('click', e => {
+  const b = e.target.closest('[data-t]'); if (!b) return;
+  // OK agit au relâchement, pour ne pas toucher le bouton de l'écran suivant ; detail 0 = lecteur d'écran
+  if (b.dataset.t === '⏎' || e.detail === 0) taper(b.dataset.t);
+});
+for (const x of ['pointerup', 'pointercancel', 'blur']) addEventListener(x, lacher);
+addEventListener('keydown', e => {
+  if (!K || e.metaKey || e.ctrlKey || e.altKey && e.key.length > 1) return;
+  if (e.target.closest?.('button') && (e.key === 'Enter' || e.key === ' ')) return;
+  const n = K.lire().length;
+  if (e.key === 'ArrowLeft') { curseur = Math.max(0, curseur - 1); K.dessiner(); }
+  else if (e.key === 'ArrowRight') { curseur = Math.min(n, curseur + 1); K.dessiner(); }
+  else if (e.key === 'Backspace') taper('⌫');
+  else if (e.key === 'Enter') taper('⏎');
+  else if (e.key.length === 1) taper(e.key);
+  else return;
+  e.preventDefault();
+});
+
+/* ---------- Démarrage ---------- */
+const ECRANS = { reperer, reperees, corriger, corrigees, dictee, dictee_corrigee, bilan };
+function afficher() { K = null; $('annonce').classList.remove('vu'); ECRANS[S.cur.etape](); }
+async function demarrer() {
+  S = C.fusion(lireLocal(), S);
+  try {
+    const r = await fetch('phrases.json'); if (!r.ok) throw 0;
+    phrases = (await r.json()).filter(C.phraseValide);
+    if (!phrases.length) throw 0;
+  } catch {
+    scene.innerHTML = '<p class="attente">Les phrases ne se chargent pas. Vérifie la connexion.</p>';
+    return boutonPied('Réessayer', () => { pied.innerHTML = ''; demarrer(); });
+  }
+  parId = new Map(phrases.map(p => [p.id, p]));
+  await Promise.race([brancherCompte(), new Promise(r => setTimeout(r, 6000))]);
+  if (S.cur && !(parId.has(S.cur.id) && parId.has(S.cur.dictee) && ECRANS[S.cur.etape])) S.cur = null;
+  lancee = true;
+  accueil();
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) taire(); });
+if (!window.claude && self === top && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+demarrer();
+}
