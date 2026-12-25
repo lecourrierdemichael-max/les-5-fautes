@@ -89,14 +89,24 @@ function boutonPied(texte, action) {
   pied.className = ''; pied.innerHTML = `<button class="go" id="suivant">${texte}</button>`;
   $('suivant').onclick = action;
 }
-function mur(classe, contenu, balise = 'button') {
-  const t = phrase().tokens; let h = '';
-  const tuile = i => {
-    const nom = estVide(i) ? `Espace ${visible(t[i]) ? 'avec ' + visible(t[i]) + ' ' : ''}après ${t[i - 1]}` : t[i];
-    const [c, actif] = classe(i);
-    return `<${balise === 'button' && actif ? 'button' : 'span'} class="t ${estVide(i) ? 'vide' : 'mot'} ${c}" data-i="${i}" aria-label="${esc(nom)}">${esc(contenu ? contenu(i) : estVide(i) ? visible(t[i]) : t[i])}</${balise === 'button' && actif ? 'button' : 'span'}>`;
+// Une case par mot et par espace. « texte(e) » remplace les mots d'une faute, eux aussi à un mot par case.
+function mur(classe, texte, touchable = () => false) {
+  const p = phrase(), t = p.tokens, cases = [];
+  for (let i = 0; i < t.length; i++) {
+    const e = C.fauteEn(p, i), neuf = e && texte ? texte(e) : undefined;
+    if (neuf === undefined) { cases.push([i, estVide(i) ? visible(t[i]) : t[i], estVide(i)]); continue; }
+    const mots = /[\p{L}\d]/u.test(neuf);
+    if (estVide(i)) cases.push([i, mots ? '' : neuf, true]);
+    if (mots) neuf.trim().replace(/« /g, '«\u00a0').split(/ +/).forEach((m, k) => { if (k) cases.push([i, '', true]); cases.push([i, m, false]); });
+    if (estVide(i) && mots) cases.push([i, '', true]);
+    i = e.f;
+  }
+  const tuile = ([i, mot, vide]) => {
+    const nom = vide ? `Espace ${mot ? 'avec ' + mot + ' ' : ''}après ${estVide(i) ? t[i - 1] : t[i]}` : mot, b = touchable(i) ? 'button' : 'span';
+    return `<${b} class="t ${vide ? 'vide' : 'mot'} ${classe(i)}" data-i="${i}" aria-label="${esc(nom)}">${esc(mot)}</${b}>`;
   };
-  for (let i = 0; i < t.length; i += 2) h += `<span class="duo">${tuile(i)}${tuile(i + 1)}</span>`;
+  let h = '';
+  for (let k = 0; k < cases.length; k += 2) h += `<span class="duo">${tuile(cases[k])}${cases[k + 1] ? tuile(cases[k + 1]) : ''}</span>`;
   return `<div class="mur">${h}</div>`;
 }
 function etape(nom) { S.cur.etape = nom; prevenu = false; sauver(); afficher(); scene.scrollTop = 0; }
@@ -122,7 +132,7 @@ function roue() {
 // Ajouter un jeu : une ligne ici, son premier écran dans ECRANS, et sa note dans C.total.
 const HAUT_PARLEUR = '<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.5L12 18.500V5.500L7.500 9.500zM15.500 9a4 4 0 0 1 0 6M18.200 6.300a8 8 0 0 1 0 11.400"/></svg>';
 const JEUX = [
-  { j: 'fautes', nom: 'Les 5 fautes', dit: 'Trouve et corrige', signe: 'é', etape: 'reperer', neuf: () => ({ sel: [], rep: {}, actif: null }) },
+  { j: 'fautes', nom: 'Les 5 fautes', dit: 'Trouve et corrige', signe: 'é', etape: 'reperer', neuf: id => ({ cases: C.empreinte(parId.get(id)), sel: [], rep: {}, actif: null }) },
   { j: 'dictee', nom: 'La dictée', dit: 'Écoute et écris', signe: HAUT_PARLEUR, etape: 'dictee', neuf: () => ({ texte: '', lent: false, bout: 0 }), possible: () => synth && window.SpeechSynthesisUtterance },
 ];
 const jeu = j => JEUX.find(x => x.j === j);
@@ -151,7 +161,8 @@ function nouvelle(j) {
   // Le français parlé revient une partie sur deux dans « Les 5 fautes » ; la dictée le lui laisse.
   const oral = j === 'fautes' && Math.random() < 0.5, groupe = id => (parId.get(id).theme === 'oral') === oral;
   if (!S.defi) S.defi = { j, t };
-  S.cur = { t, j, id: C.tirer(S, phrases.map(p => p.id), S.cur ? [S.cur.id] : [], groupe), etape: x.etape, ...x.neuf() };
+  const id = C.tirer(S, phrases.map(p => p.id), S.cur ? [S.cur.id] : [], groupe);
+  S.cur = { t, j, id, etape: x.etape, ...x.neuf(id) };
   etape(x.etape);
 }
 
@@ -159,7 +170,7 @@ function nouvelle(j) {
 function reperer() {
   const c = S.cur;
   entete('Trouve les 5 fautes', '');
-  scene.innerHTML = `<p class="consigne">Touche les 5 fautes : un mot, une ponctuation, ou l’espace où il manque quelque chose.</p><div class="plateau"><div class="lampes" id="lampes" role="img"></div>${mur(i => [c.sel.includes(i) ? 'choisi' : '', true])}</div>`;
+  scene.innerHTML = `<p class="consigne">Touche les 5 fautes : un mot, une ponctuation, ou l’espace où il manque quelque chose. Un seul toucher par faute.</p><div class="plateau"><div class="lampes" id="lampes" role="img"></div>${mur(i => c.sel.includes(i) ? 'choisi' : '', null, () => true)}</div>`;
   const lampes = () => {
     $('lampes').innerHTML = Array.from({ length: 5 }, (_, k) => `<i class="${k < c.sel.length ? 'on' : ''}"></i>`).join('');
     $('lampes').setAttribute('aria-label', c.sel.length + ' choix sur 5');
@@ -186,30 +197,33 @@ function reperer() {
   });
 }
 function reperees() {
-  const c = S.cur, p = phrase(), n = C.noteReperage(p, c.sel), fautes = p.errors.map(e => e.i), trouvees = C.reperees(p, c.sel);
-  const voisins = new Set(p.errors.flatMap(e => e.also || []).filter(i => c.sel.includes(i) && !fautes.includes(i))), trop = c.sel.some(i => !fautes.includes(i) && !voisins.has(i));
+  const c = S.cur, p = phrase(), n = C.noteReperage(p, c.sel), trouvees = C.reperees(p, c.sel), hors = c.sel.filter(i => !C.fauteEn(p, i));
+  const voisins = new Set(hors.filter(i => p.errors.some(e => (e.also || []).includes(i)))), trop = hors.some(i => !voisins.has(i));
+  const etat = i => { const e = C.fauteEn(p, i); return e ? (trouvees.has(e.i) ? 'trouve' : 'rate') : voisins.has(i) ? 'voisin' : c.sel.includes(i) ? 'trop' : ''; };
   entete('Fautes repérées', '');
-  scene.innerHTML = `<p class="score"><strong>${n}<small>/5</small></strong><span>${['Regarde bien où elles étaient.', 'Une de trouvée, regarde les autres.', 'Regarde celles qui t’ont échappé.', 'Bien vu, il en manquait deux.', 'Très bien, il n’en manquait qu’une !', 'Bravo, aucune ne t’a échappé !'][n]}</span></p><div class="plateau">${mur(i => [fautes.includes(i) ? (trouvees.has(i) ? 'trouve' : 'rate') : voisins.has(i) ? 'voisin' : c.sel.includes(i) ? 'trop' : '', false])}</div>
+  scene.innerHTML = `<p class="score"><strong>${n}<small>/5</small></strong><span>${['Regarde bien où elles étaient.', 'Une de trouvée, regarde les autres.', 'Regarde celles qui t’ont échappé.', 'Bien vu, il en manquait deux.', 'Très bien, il n’en manquait qu’une !', 'Bravo, aucune ne t’a échappé !'][n]}</span></p><div class="plateau">${mur(etat)}</div>
   <ul class="legende">${n ? '<li><b style="background:var(--vert)"></b>Trouvée</li>' : ''}${voisins.size ? '<li><b style="background:#a9e3c2;box-shadow:inset 0 0 0 2px var(--vert)"></b>Bien vu : c’est la même faute</li>' : ''}${n < 5 ? '<li><b style="background:var(--orange);box-shadow:inset 0 0 0 2px var(--nuit)"></b>Oubliée</li>' : ''}${trop ? '<li><b style="background:#8ea2f4"></b>Pas une faute</li>' : ''}</ul>`;
-  boutonPied('Corriger les 5 fautes', () => { c.actif = fautes.slice().sort((a, b) => a - b)[0]; etape('corriger'); });
+  boutonPied('Corriger les 5 fautes', () => { c.actif = Math.min(...p.errors.map(e => e.i)); etape('corriger'); });
 }
 
 /* ---------- 2. Corriger ---------- */
 function corriger() {
   const c = S.cur, p = phrase(), t = p.tokens, fautes = p.errors.map(e => e.i).sort((a, b) => a - b);
-  if (!fautes.includes(c.actif)) c.actif = fautes[0];
-  curseur = (c.rep[c.actif] || '').length; symboles = estVide(c.actif); maj = false;
+  if (!fautes.includes(c.actif)) c.actif = fautes[0]; // fautes : première case de chacune
+  curseur = (c.rep[c.actif] || '').length; symboles = false; maj = false;
   entete('Corrige', '');
-  scene.innerHTML = `<p class="consigne">Écris chaque correction, majuscule et accents compris.</p><div class="plateau" id="tab"></div>`;
+  scene.innerHTML = `<p class="consigne">Réécris les mots en orange, majuscules et accents compris. Tu peux ajouter ou enlever un mot.</p><div class="plateau" id="tab"></div>`;
   const suivantVide = () => fautes.find(i => !(i in c.rep));
   const dessiner = () => {
     const s = c.rep[c.actif] || '', i = c.actif;
-    $('tab').innerHTML = mur(k => [!fautes.includes(k) ? '' : k === c.actif ? 'actif large' : c.rep[k] ? 'ecrit large' : 'afaire', fautes.includes(k)],
-      k => fautes.includes(k) && c.rep[k] ? (estVide(k) ? dansGap(c.rep[k]) : c.rep[k]) : estVide(k) ? visible(t[k]) : t[k]);
-    scene.querySelectorAll('.mur button').forEach(b => b.onclick = () => { valider(false); c.actif = +b.dataset.i; curseur = (c.rep[c.actif] || '').length; symboles = estVide(c.actif); maj = false; touches(); dessiner(); });
+    const debut = k => C.fauteEn(p, k)?.i;
+    $('tab').innerHTML = mur(k => { const d = debut(k); return d === undefined ? '' : (d === c.actif ? 'actif' : c.rep[d] ? 'ecrit' : 'afaire') + ' large'; },
+      e => c.rep[e.i]?.trim() ? c.rep[e.i] : c.rep[e.i] && estVide(e.i) ? dansGap(c.rep[e.i]) : undefined, k => debut(k) !== undefined);
+    scene.querySelectorAll('.mur button').forEach(b => b.onclick = () => { valider(); c.actif = debut(+b.dataset.i); curseur = (c.rep[c.actif] || '').length; symboles = false; maj = false; touches(); dessiner(); });
     const montre = x => estVide(i) ? esc(x).replace(/ /g, '␣') : esc(x);
-    $('champ').classList.toggle('long', s.length + t[i].length > 18);
-    $('champ').innerHTML = `<s>${esc(estVide(i) ? t[i - 1] + ' ' + (visible(t[i]) || '…') + ' ' + (t[i + 1] || '') : t[i])}</s><span>${montre(s.slice(0, curseur))}<i class="curs"></i>${montre(s.slice(curseur))}</span>${estVide(i) && !s ? '<small>Signe, ou espace si rien</small>' : ''}`;
+    const avant = C.original(p, C.fauteEn(p, i));
+    $('champ').classList.toggle('long', !estVide(i) && s.length + avant.length > 18);
+    $('champ').innerHTML = `<s>${esc(estVide(i) ? t[i - 1] + ' ' + (visible(t[i]) || '…') + ' ' + (t[i + 1] || '') : avant)}</s><span>${montre(s.slice(0, curseur))}<i class="curs"></i>${montre(s.slice(curseur))}</span>${estVide(i) && !s ? '<small>Mot ou signe, ou espace si rien</small>' : ''}`;
     const reste = fautes.filter(k => !(k in c.rep) && k !== c.actif);
     $('ok').textContent = reste.length ? 'OK' : 'Suivant';
     scene.querySelector('.actif')?.scrollIntoView({ block: 'nearest' });
@@ -218,10 +232,10 @@ function corriger() {
   const ok = () => {
     valider();
     const k = suivantVide();
-    if (k !== undefined) { c.actif = k; curseur = 0; symboles = estVide(k); maj = false; touches(); return dessiner(); }
+    if (k !== undefined) { c.actif = k; curseur = 0; symboles = false; maj = false; touches(); return dessiner(); }
     const vides = fautes.filter(x => !c.rep[x]);
     if (vides.length && !prevenu) {
-      prevenu = true; c.actif = vides[0]; curseur = 0; symboles = estVide(vides[0]); touches(); dessiner();
+      prevenu = true; c.actif = vides[0]; curseur = 0; symboles = false; touches(); dessiner();
       return annoncer(`Il reste ${vides.length} correction${vides.length > 1 ? 's' : ''} vide${vides.length > 1 ? 's' : ''}. Touche encore Suivant pour passer.`);
     }
     etape('corrigees');
@@ -234,7 +248,7 @@ function corrigees() {
   const err = p.errors.slice().sort((x, y) => x.i - y.i), par = new Map(err.map(e => [e.i, e])), bon = e => C.bonneReponse(e, c.rep[e.i]);
   const autour = (i, x) => estVide(i) ? `${t[i - 1]}${x.trim() ? (/^[,.…]/.test(x.trim()) ? '' : ' ') + x.trim() : ''} ${par.get(i + 1)?.right ?? t[i + 1] ?? ''}` : x;
   entete('Correction', `${a + n}/10`);
-  scene.innerHTML = `<p class="score"><strong>${n}<small>/5</small></strong><span>${n === 5 ? 'Tout est juste !' : n > 2 ? 'Bien joué. Lis les explications.' : 'Lis les explications, elles vont t’aider.'}</span></p><div class="plateau">${mur(i => [par.has(i) ? (bon(par.get(i)) ? 'trouve large' : 'faux large') : '', false], i => estVide(i) ? visible(par.get(i)?.right ?? t[i]) : par.get(i)?.right ?? t[i])}</div>
+  scene.innerHTML = `<p class="score"><strong>${n}<small>/5</small></strong><span>${n === 5 ? 'Tout est juste !' : n > 2 ? 'Bien joué. Lis les explications.' : 'Lis les explications, elles vont t’aider.'}</span></p><div class="plateau">${mur(i => { const e = C.fauteEn(p, i); return e ? (bon(e) ? 'trouve' : 'faux') + ' large' : ''; }, e => estVide(e.i) ? visible(e.right) : e.right)}</div>
   <ul class="lecons">${err.map(e => {
     const r = c.rep[e.i], j = bon(e);
     return `<li><div class="r"><span class="${j ? 'juste' : 'du'}">${esc(autour(e.i, j && !estVide(e.i) ? r.trim() : e.right))}</span>${j ? '' : r ? `<s>${esc(autour(e.i, r))}</s>` : '<span style="font-size:15px;font-weight:500">pas de réponse</span>'}</div><p>${esc(insecable(e.why || ''))}</p></li>`;
@@ -377,7 +391,7 @@ async function demarrer() {
   S = C.fusion(lireLocal(), S);
   try {
     const r = await fetch('phrases.json'); if (!r.ok) throw 0;
-    phrases = (await r.json()).filter(C.phraseValide);
+    phrases = (await r.json()).filter(C.phraseValide).map(C.preparer);
     if (!phrases.length) throw 0;
   } catch {
     scene.innerHTML = '<p class="attente">Les phrases ne se chargent pas. Vérifie la connexion.</p>';
@@ -385,6 +399,12 @@ async function demarrer() {
   }
   parId = new Map(phrases.map(p => [p.id, p]));
   await Promise.race([brancherCompte(), new Promise(r => setTimeout(r, 6000))]);
+  // Les cases de la phrase ont changé depuis : la partie déjà notée va au résultat, l'autre reprend au début, sur la même phrase.
+  const c = S.cur, p = c?.j === 'fautes' && parId.get(c.id);
+  if (p && c.cases !== C.empreinte(p)) {
+    if (c.cases !== undefined || p.groupe || p.theme === 'oral') Object.assign(c, S.hist.some(h => h.t === c.t && h.j === c.j) ? { etape: 'bilan' } : { etape: 'reperer', sel: [], rep: {}, actif: null });
+    c.cases = C.empreinte(p);
+  }
   if (S.cur && !(parId.has(S.cur.id) && ECRANS[S.cur.etape])) S.cur = null;
   const d = S.defi && jeu(S.defi.j);
   if (S.defi && (!d || d.possible && !d.possible())) S.defi = S.cur = null; // jeu impossible sur cet appareil : on ne bloque pas les autres

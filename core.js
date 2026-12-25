@@ -9,11 +9,51 @@
     && p.tokens.length % 2 === 0 && p.tokens.every(t => typeof t === 'string')
     && p.errors.length === NB_FAUTES && new Set(p.errors.map(e => e.i)).size === NB_FAUTES
     && p.errors.every(e => Number.isInteger(e.i) && e.i >= 0 && e.i < p.tokens.length
-      && typeof e.right === 'string' && e.right !== p.tokens[e.i]);
+      && (e.to === undefined || Number.isInteger(e.to) && e.to >= e.i && e.to < p.tokens.length && (e.to - e.i) % 2 === 0)
+      && typeof e.right === 'string' && e.right !== p.tokens.slice(e.i, (e.to ?? e.i) + 1).join(''));
 
+  // La banque peut grouper plusieurs mots dans une case (« il est où »). Ici, une case = un mot, et une faute
+  // couvre les cases i à f. Les mots communs à la faute et à toutes ses corrections sortent de la faute
+  // (« j'ai tombé / je suis tombé » devient « j'ai / je suis »), sauf s'il ne restait rien à écrire.
+  // Un guillemet ouvrant reste collé à son mot.
+  function preparer(p) {
+    const mots = s => s.trim().replace(/« /g, '«\u00a0').split(/ +/), tokens = [], place = [];
+    p.tokens.forEach((t, i) => {
+      place[i] = tokens.length;
+      if (i % 2) tokens.push(t); else mots(t).forEach((m, k) => tokens.push(...(k ? [' ', m] : [m])));
+    });
+    const cases = i => i % 2 ? [place[i]] : mots(p.tokens[i]).map((_, k) => place[i] + 2 * k);
+    const errors = p.errors.map(e => {
+      const n = { ...e, i: place[e.i], f: place[e.i], also: (e.also || []).flatMap(cases) };
+      if (e.i % 2) return n;
+      // « to » : dernier mot d'une faute qui en couvre plusieurs.
+      const v = [p.tokens.slice(e.i, (e.to ?? e.i) + 1).join(''), e.right, ...(e.accept || [])].map(mots);
+      const reste = () => v.every(x => x.length > 1);
+      n.f = place[e.i] + 2 * (v[0].length - 1);
+      while (reste() && v.every(x => x[x.length - 1] === v[0][v[0].length - 1])) { v.forEach(x => x.pop()); n.f -= 2; }
+      while (reste() && v.every(x => x[0] === v[0][0])) { v.forEach(x => x.shift()); n.i += 2; }
+      [n.right, ...n.accept] = v.slice(1).map(x => x.join(' '));
+      // Mot oublié (« je / que je ») : la faute est l'espace où il manque, et le mot voisin compte aussi.
+      const mot = v[0][0], g = n.i - 1;
+      if (v[0].length === 1 && v.slice(1).every(x => x.length > 1 && x[x.length - 1] === mot) && tokens[g] === ' ' && !p.errors.some(x => place[x.i] === g)) {
+        const entier = [n.right, ...n.accept];
+        [n.right, ...n.accept] = [...v.slice(1).map(x => ` ${x.slice(0, -1).join(' ')} `), ...entier];
+        n.also = [n.i, ...n.also.filter(a => a !== g)]; n.i = n.f = g;
+      }
+      return n;
+    });
+    const groupe = tokens.length !== p.tokens.length || errors.some((e, k) => e.i !== place[p.errors[k].i]);
+    return { ...p, tokens, errors, groupe };
+  }
+  // Change dès que les cases ou les fautes d'une phrase changent : une partie en cours ne peut alors pas être reprise.
+  const empreinte = p => [...JSON.stringify([p.tokens, p.errors.map(e => [e.i, e.f])])].reduce((h, c) => (h * 31 + c.codePointAt(0)) >>> 0, 7);
+  const fauteEn = (p, i) => p.errors.find(e => i >= e.i && i <= e.f);
+  const original = (p, e) => p.tokens.slice(e.i, e.f + 1).join('');
+
+  // La phrase juste, avec les mêmes positions : la correction est à la place i, les autres cases de la faute sont vides.
   function correcte(p) {
     const t = p.tokens.slice();
-    p.errors.forEach(e => { t[e.i] = e.right; });
+    p.errors.forEach(e => { t.fill('', e.i, e.f + 1); t[e.i] = e.right; });
     return t;
   }
 
@@ -37,7 +77,8 @@
   // Fautes trouvées, et pour chacune la tuile touchée. « also » : l'autre mot d'un accord raté
   // (« les tambour ») compte aussi, mais un même toucher ne vaut qu'une faute.
   function reperees(p, sel) {
-    const par = new Map(p.errors.filter(e => sel.includes(e.i)).map(e => [e.i, e.i])), pris = new Set();
+    const par = new Map(), pris = new Set();
+    for (const e of p.errors) { const k = sel.find(i => i >= e.i && i <= e.f); if (k !== undefined) par.set(e.i, k); }
     for (const e of p.errors) {
       if (par.has(e.i)) continue;
       const k = (e.also || []).find(a => sel.includes(a) && !pris.has(a));
@@ -112,9 +153,10 @@
       mots = [];
     };
     for (let i = 0; i < tokens.length; i += 2) {
-      mots.push(tokens[i]);
+      if (tokens[i]) mots.push(...tokens[i].split(' '));
       const g = norme(tokens[i + 1] || '').trim();
-      if (g) vider(g);
+      if (/[\p{L}\d]/u.test(g)) mots.push(...g.split(' ')); // mot oublié, remis à sa place
+      else if (g) vider(g);
     }
     vider('');
     return sortie;
@@ -166,5 +208,5 @@
     return { v: 2, cycle: Math.max(a.cycle, b.cycle), seen: seen.slice(), hist, cur, defi };
   }
 
-  root.Core = { total, reussie, vide, serie, defiFini, derniereReussite, message, NB_FAUTES, norme, phraseValide, correcte, tirer, reperees, noteReperage, bonneReponse, noteCorrection, comparer, morceaux, fusion };
+  root.Core = { total, reussie, vide, serie, defiFini, derniereReussite, message, NB_FAUTES, norme, phraseValide, preparer, empreinte, fauteEn, original, correcte, tirer, reperees, noteReperage, bonneReponse, noteCorrection, comparer, morceaux, fusion };
 })(globalThis);

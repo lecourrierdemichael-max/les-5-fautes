@@ -62,8 +62,8 @@ button:focus-visible{outline:3px solid var(--nuit);outline-offset:2px}
 .ligne{display:flex;gap:8px;padding:4px 4px 8px}
 .champ{flex:1;background:var(--blanc);border-radius:12px;min-height:50px;padding:6px 12px;display:flex;align-items:center;gap:10px;font-size:21px;font-weight:600;overflow:hidden;white-space:nowrap}
 .champ s{color:#5a628c;font-weight:500;font-size:16px;flex:0 1 auto;overflow:hidden;text-overflow:ellipsis}
-.champ.long{font-size:17px;line-height:1.25;white-space:pre-wrap}
-.champ.long s{white-space:nowrap;max-width:32%}
+.champ.long{flex-direction:column;align-items:flex-start;justify-content:center;gap:0;font-size:17px;line-height:1.25}
+.champ.long s{font-size:14px;max-width:100%}
 .champ span{white-space:pre-wrap}
 .champ small{font-size:14px;line-height:1.15;font-weight:500;color:#5a628c;white-space:normal;flex:1 1 auto}
 .curs{display:inline-block;width:2px;height:1.15em;background:var(--rouge);vertical-align:-.2em;margin-inline:-1px;animation:cli 1.1s steps(2) infinite}
