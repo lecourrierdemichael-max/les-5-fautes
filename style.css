@@ -107,13 +107,12 @@ background-image:linear-gradient(90deg,transparent 35px,#e2867c 35px,#e2867c 36p
 .note{font-size:15px;line-height:20px;margin:12px 0 0;color:var(--gris)}
 
 /* Accueil */
-.accueil{min-height:100%;display:flex;flex-direction:column}
-.accueil h1{font-size:clamp(36px,11vw,48px);line-height:1.05;margin:calc(24px + env(safe-area-inset-top)) 0 8px;letter-spacing:-.02em}
-.accueil .sous{margin:0;max-width:34ch;color:var(--gris)}
-.roue{flex:1;min-height:128px;position:relative;overflow:hidden;background:var(--tableau);margin:20px calc(-1*var(--bord-d)) -16px calc(-1*var(--bord-g))}
-.roue svg{position:absolute;left:12px;top:50%;width:max(540px,100%);transform:translateY(-50%)}
-.roue text{font-family:var(--titre);font-weight:600}
-.roue .tourne{transform-origin:270px 250px;transform:rotate(var(--a,0deg));transition:transform .9s var(--doux)}
+.titre{display:flex;flex-wrap:wrap;gap:4px;max-width:360px}
+.titre span{background:var(--carte);color:var(--encre);border-radius:4px;padding:8px 12px}
+.titre::after{content:"";flex:1;background:var(--case);border-radius:4px}
+.affiche .sous{margin:20px 0 0;max-width:34ch}
+#scene:has(.titre){display:flex;flex-direction:column;padding-bottom:0}
+#scene:has(.titre) .affiche{margin-bottom:4px}
 .jeux{display:grid;gap:8px}
 .jeu{display:flex;align-items:center;gap:12px;width:100%;min-height:72px;padding:8px 12px 8px 8px;border-radius:12px;background:var(--carte);box-shadow:inset 0 0 0 1px var(--trait);text-align:left;transition:transform .14s var(--doux)}
 .jeu i{flex:none;width:56px;height:56px;border-radius:4px;background:var(--tableau);color:var(--carte);display:grid;place-items:center;font:600 32px/1 var(--titre)}
@@ -129,11 +128,11 @@ background-image:linear-gradient(90deg,transparent 35px,#e2867c 35px,#e2867c 36p
 /* Résultat : la note s'affiche sur le tableau */
 .bilan{min-height:100%;display:flex;flex-direction:column}
 .affiche{flex:1;background:var(--tableau);color:var(--carte);margin:-4px calc(-1*var(--bord-d)) 20px calc(-1*var(--bord-g));padding:calc(32px + env(safe-area-inset-top)) 16px 32px;display:flex;flex-direction:column;justify-content:center}
-.bilan h1{font-size:clamp(36px,11vw,48px);line-height:1.05;letter-spacing:-.02em}
+.affiche h1{font-size:clamp(36px,11vw,48px);line-height:1.05;letter-spacing:-.02em}
 .gros{display:flex;gap:4px;margin:24px 0 16px}
 .gros b{flex:0 1 auto;width:80px;height:104px;border-radius:4px;background:var(--carte);color:var(--encre);display:grid;place-items:center;font:600 72px/1 var(--titre)}
 .gros b.barre{width:56px;background:var(--case);color:var(--carte)}
-.affiche div{width:fit-content;max-width:100%}
+.bilan .affiche div{width:fit-content;max-width:100%}
 .affiche .lampes{padding:0;width:auto}
 .affiche .lampes i{height:8px}
 .bilan .consigne{color:var(--encre)}
@@ -143,8 +142,19 @@ background-image:linear-gradient(90deg,transparent 35px,#e2867c 35px,#e2867c 36p
 .envoi{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 20px}
 .envoi .go+.go{background:var(--carte);color:var(--encre);box-shadow:inset 0 0 0 1px var(--trait)}
 #envoi .envoi{margin:8px 0 0}
+/* Règles, une par une */
+#pied.regle{background:var(--carte);border-top:1px solid var(--trait);padding-top:16px}
+.regle p{margin:0 0 8px}
+.regle .texte{max-height:42vh;overflow-y:auto;min-height:148px}
+.verdict{display:flex;justify-content:space-between;align-items:baseline;color:var(--gris)}
+.verdict b{font:600 24px/28px var(--titre)}
+.verdict.juste b{color:var(--vert)}.verdict.du b{color:var(--rouge)}
+.regle b{font-weight:600}
+.suite{display:flex;gap:8px;margin-top:8px}
+.suite .doux{width:56px;flex:none;margin:0;display:grid;place-items:center}
+.mur .vise{box-shadow:0 0 0 3px var(--jaune)}
 #annonce{position:fixed;left:50%;top:max(12px,env(safe-area-inset-top));transform:translate(-50%,-160%);background:var(--encre);color:var(--carte);border-radius:10px;padding:12px 16px;font-size:16px;line-height:20px;width:max-content;max-width:calc(100vw - 32px);transition:transform .2s var(--doux);z-index:5}
 #annonce.vu{transform:translate(-50%,0)}
-@media(max-height:620px){.feuille{min-height:80px;font-size:18px}.mur .t{min-height:40px;font-size:18px}.consigne{font-size:16px;line-height:20px}.roue{margin-top:12px}.affiche{padding-block:20px}.gros{margin:12px 0}.gros b{height:80px;font-size:56px;width:64px}}
+@media(max-height:620px){.feuille{min-height:80px;font-size:18px}.mur .t{min-height:40px;font-size:18px}.consigne{font-size:16px;line-height:20px}.affiche{padding-block:20px}.gros{margin:12px 0}.gros b{height:80px;font-size:56px;width:64px}}
 @media(max-width:350px){.jeu{gap:8px}.jeu i{width:44px;height:44px;font-size:26px}.jeu em{font-size:14px;padding:8px}.jeu b{font-size:17px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

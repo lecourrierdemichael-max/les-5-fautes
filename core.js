@@ -96,6 +96,17 @@
   }
   const noteCorrection = (p, rep) => p.errors.filter(e => bonneReponse(e, rep[e.i])).length;
 
+  // Ce qu'on peut dire de sa réponse sans se tromper : juste, vide, faute laissée, ou seulement un accent ou une majuscule à revoir.
+  function verdict(p, e, saisie) {
+    if (bonneReponse(e, saisie)) return 'juste';
+    if (!saisie) return 'vide';
+    const net = s => norme(s).trim().replace(/\s+/g, ' '), sans = s => net(s).normalize('NFD').replace(/\p{M}/gu, ''), lu = net(saisie);
+    if (lu === net(original(p, e))) return 'gardee';
+    const bons = [e.right, ...(e.accept || [])];
+    if (bons.some(b => net(b).toLowerCase() === lu.toLowerCase())) return 'majuscule';
+    return bons.some(b => sans(b) === sans(saisie)) ? 'accent' : 'autre';
+  }
+
   const MOT = /[\p{L}\d'-]+|[^\s\p{L}\d'-]/gu;
   const morceler = s => [...norme(s).matchAll(MOT)].map(m => ({ t: m[0], at: m.index }));
   const colle = s => s.replace(/['-]/g, '');
@@ -208,5 +219,5 @@
     return { v: 2, cycle: Math.max(a.cycle, b.cycle), seen: seen.slice(), hist, cur, defi };
   }
 
-  root.Core = { total, reussie, vide, serie, defiFini, derniereReussite, message, NB_FAUTES, norme, phraseValide, preparer, empreinte, fauteEn, original, correcte, tirer, reperees, noteReperage, bonneReponse, noteCorrection, comparer, morceaux, fusion };
+  root.Core = { total, reussie, vide, serie, defiFini, derniereReussite, message, NB_FAUTES, norme, phraseValide, preparer, empreinte, fauteEn, original, correcte, tirer, reperees, noteReperage, bonneReponse, verdict, noteCorrection, comparer, morceaux, fusion };
 })(globalThis);
