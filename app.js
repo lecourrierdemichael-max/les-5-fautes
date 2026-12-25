@@ -82,7 +82,7 @@ const dansGap = t => t.trim() || '␣';
 const phrase = () => parId.get(S.cur.id);
 const estVide = i => i % 2 === 1;
 function entete(titre, pts) {
-  tete.innerHTML = `<button id="retour" aria-label="Retour à l'accueil"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4 7 12l8 8"/></svg></button><h1>${titre}</h1><span class="pts">${pts}</span>`;
+  tete.innerHTML = `<button id="retour" aria-label="Retour à l'accueil">${trace(GAUCHE, 24)}</button><h1>${titre}</h1><span class="pts">${pts}</span>`;
   $('retour').onclick = () => { taire(); accueil(); };
 }
 function boutonPied(texte, action) {
@@ -119,18 +119,21 @@ function envoi(essais) {
 }
 
 /* ---------- Accueil ---------- */
+const trace = (d, t = 20) => `<svg width="${t}" height="${t}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+const GAUCHE = 'M15 5l-7 7 7 7', DROITE = 'M9 5l7 7-7 7';
 function roue() {
-  const mots = ['é', 'er', 'à', 'ont', 'ces', 'ez', 'où', ',', 'est', 'ait', 'peu', 's'], coul = ['#1f3fd0', '#fff', '#c9202f', '#ff8a1f', '#15205c', '#fff'];
-  const n = mots.length, r = 240, p = a => [250 + r * Math.sin(a), 250 - r * Math.cos(a)].map(x => x.toFixed(1)).join(' ');
+  // La flèche est à gauche : la syllabe tirée s'y lit à l'endroit.
+  const mots = ['é', 'er', 'que', 'ont', 'ces', 'ez', 'où', ',', 'est', 'ait', 'peu', 's'], coul = ['#f7cd46', '#fcfdfb', '#4b9272', '#fcfdfb', '#c0291d', '#fcfdfb'];
+  const n = mots.length, r = 240, p = a => [270 - r * Math.cos(a), 250 - r * Math.sin(a)].map(x => x.toFixed(1)).join(' ');
   const parts = mots.map((m, k) => {
     const a = (k - .5) * 2 * Math.PI / n, b = (k + .5) * 2 * Math.PI / n, c = coul[k % 6];
-    return `<path d="M250 250 L${p(a)} A${r} ${r} 0 0 1 ${p(b)}Z" fill="${c}"/><text x="250" y="70" transform="rotate(${k * 360 / n} 250 250)" text-anchor="middle" font-size="42" font-weight="800" fill="${c === '#fff' || c === '#ff8a1f' ? '#15205c' : '#fff'}">${m}</text>`;
+    return `<path d="M270 250 L${p(a)} A${r} ${r} 0 0 1 ${p(b)}Z" fill="${c}"/><text x="54" y="265" transform="rotate(${k * 360 / n} 270 250)" font-size="46" fill="${c === '#c0291d' ? '#fcfdfb' : '#15241d'}">${m}</text>`;
   }).join('');
-  const clous = mots.map((_, k) => `<circle cx="250" cy="10" r="6" fill="#ffc928" transform="rotate(${(k + .5) * 360 / n} 250 250)"/>`).join('');
-  return `<div class="roue" aria-hidden="true"><svg viewBox="0 -24 500 524"><circle cx="250" cy="262" r="250" fill="#d79f00"/><g class="tourne" id="tourne"><circle cx="250" cy="250" r="250" fill="#15205c"/>${parts}${clous}<circle cx="250" cy="250" r="62" fill="#ffc928" stroke="#15205c" stroke-width="10"/><text x="250" y="272" text-anchor="middle" font-size="62" font-weight="800" fill="#15205c">5</text></g><path d="M230 -22h40l-20 48z" fill="#c9202f" stroke="#15205c" stroke-width="5" stroke-linejoin="round"/></svg></div>`;
+  const clous = mots.map((_, k) => `<circle cx="24" cy="250" r="4" fill="#fcfdfb" transform="rotate(${(k + .5) * 360 / n} 270 250)"/>`).join('');
+  return `<div class="roue" aria-hidden="true"><svg viewBox="0 0 530 500"><g class="tourne" id="tourne"><circle cx="270" cy="250" r="250" fill="#15241d"/>${parts}${clous}<circle cx="270" cy="250" r="44" fill="#15241d"/><circle cx="270" cy="250" r="8" fill="#fcfdfb"/></g><path d="M0 232v36l44-18z" fill="#15241d" stroke="#1d4d3b" stroke-width="4" stroke-linejoin="round"/></svg></div>`;
 }
 // Ajouter un jeu : une ligne ici, son premier écran dans ECRANS, et sa note dans C.total.
-const HAUT_PARLEUR = '<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.5L12 18.500V5.500L7.500 9.500zM15.500 9a4 4 0 0 1 0 6M18.200 6.300a8 8 0 0 1 0 11.400"/></svg>';
+const HAUT_PARLEUR = trace('M4 9.500v5h3.500L12 18.500V5.500L7.500 9.500zM15.500 9a4 4 0 0 1 0 6M18.200 6.300a8 8 0 0 1 0 11.400', 28);
 const JEUX = [
   { j: 'fautes', nom: 'Les 5 fautes', dit: 'Trouve et corrige', signe: 'é', etape: 'reperer', neuf: id => ({ cases: C.empreinte(parId.get(id)), sel: [], rep: {}, actif: null }) },
   { j: 'dictee', nom: 'La dictée', dit: 'Écoute et écris', signe: HAUT_PARLEUR, etape: 'dictee', neuf: () => ({ texte: '', lent: false, bout: 0 }), possible: () => synth && window.SpeechSynthesisUtterance },
@@ -139,13 +142,13 @@ const jeu = j => JEUX.find(x => x.j === j);
 function accueil() {
   tete.innerHTML = '';
   const vues = S.seen.filter(id => parId.has(id)).length, defi = S.defi, gagne = !defi && C.derniereReussite(S.hist);
-  scene.innerHTML = `<div class="accueil"><h1>${defi ? 'Va au bout !' : 'Choisis ton jeu'}</h1><p class="sous">${defi ? `Il te faut plus de 8/10 à «\u00a0${jeu(defi.j).nom}\u00a0» pour finir.` : 'Chaque jeu est noté sur 10. Il faut plus de 8 pour réussir.'}</p>${roue()}</div>`;
+  scene.innerHTML = `<div class="accueil"><h1>${defi ? 'Va au bout' : 'Choisis ton jeu'}</h1><p class="sous">${defi ? `Il te faut plus de 8/10 à «\u00a0${jeu(defi.j).nom}\u00a0» pour finir.` : 'Chaque jeu est noté sur 10. Il faut plus de 8 pour réussir.'}</p>${roue()}</div>`;
   pied.className = '';
   pied.innerHTML = '<div class="jeux">' + JEUX.map(x => {
     const notes = S.hist.filter(h => h.j === x.j).map(C.total), absent = x.possible && !x.possible(), bloque = defi && defi.j !== x.j;
     const essais = defi && !bloque ? C.serie(S.hist, defi) : [];
     const info = absent ? 'Cet appareil n’a pas de voix' : bloque ? `Finis d’abord «\u00a0${jeu(defi.j).nom}\u00a0»` : essais.length ? `Dernière note : ${C.total(essais[essais.length - 1])}/10` : defi ? 'Partie commencée' : notes.length ? `Record : ${Math.max(...notes)}/10` : x.dit;
-    return `<button class="jeu" id="jeu-${x.j}" ${absent || bloque ? 'disabled' : ''}><i>${x.signe}</i><span><b>${x.nom}</b>${info}</span>${defi && !bloque ? '<em>Continuer</em>' : ''}</button>`;
+    return `<button class="jeu" id="jeu-${x.j}" ${absent || bloque ? 'disabled' : ''}><i>${x.signe}</i><span><b>${x.nom}</b>${info}</span>${defi && !bloque ? '<em>Continuer</em>' : absent || bloque ? '' : trace(DROITE)}</button>`;
   }).join('') + '</div>' + (gagne ? '<div id="envoi"><button class="go doux" id="renvoyer">Envoyer mon dernier score</button></div>' : vues ? `<p class="vues">${vues} phrase${vues > 1 ? 's' : ''} vue${vues > 1 ? 's' : ''} sur ${phrases.length}</p>` : '');
   if (gagne) $('renvoyer').onclick = () => { $('envoi').innerHTML = envoi(gagne); };
   JEUX.forEach(x => $('jeu-' + x.j).onclick = () => {
@@ -201,8 +204,8 @@ function reperees() {
   const voisins = new Set(hors.filter(i => p.errors.some(e => (e.also || []).includes(i)))), trop = hors.some(i => !voisins.has(i));
   const etat = i => { const e = C.fauteEn(p, i); return e ? (trouvees.has(e.i) ? 'trouve' : 'rate') : voisins.has(i) ? 'voisin' : c.sel.includes(i) ? 'trop' : ''; };
   entete('Fautes repérées', '');
-  scene.innerHTML = `<p class="score"><strong>${n}<small>/5</small></strong><span>${['Regarde bien où elles étaient.', 'Une de trouvée, regarde les autres.', 'Regarde celles qui t’ont échappé.', 'Bien vu, il en manquait deux.', 'Très bien, il n’en manquait qu’une !', 'Bravo, aucune ne t’a échappé !'][n]}</span></p><div class="plateau">${mur(etat)}</div>
-  <ul class="legende">${n ? '<li><b style="background:var(--vert)"></b>Trouvée</li>' : ''}${voisins.size ? '<li><b style="background:#a9e3c2;box-shadow:inset 0 0 0 2px var(--vert)"></b>Bien vu : c’est la même faute</li>' : ''}${n < 5 ? '<li><b style="background:var(--orange);box-shadow:inset 0 0 0 2px var(--nuit)"></b>Oubliée</li>' : ''}${trop ? '<li><b style="background:#8ea2f4"></b>Pas une faute</li>' : ''}</ul>`;
+  scene.innerHTML = `<p class="score"><strong>${n}<small>/5</small></strong><span>${['Regarde bien où elles étaient.', 'Une de trouvée, regarde les autres.', 'Regarde celles qui t’ont échappé.', 'Bien vu, il en manquait deux.', 'Très bien, il n’en manquait qu’une.', 'Bravo, aucune ne t’a échappé.'][n]}</span></p><div class="plateau">${mur(etat)}</div>
+  <ul class="legende">${n ? '<li><b class="l-trouve"></b>Trouvée</li>' : ''}${voisins.size ? '<li><b class="l-voisin"></b>Bien vu : c’est la même faute</li>' : ''}${n < 5 ? '<li><b class="l-rate"></b>Oubliée</li>' : ''}${trop ? '<li><b class="l-trop"></b>Pas une faute</li>' : ''}</ul>`;
   boutonPied('Corriger les 5 fautes', () => { c.actif = Math.min(...p.errors.map(e => e.i)); etape('corriger'); });
 }
 
@@ -212,7 +215,7 @@ function corriger() {
   if (!fautes.includes(c.actif)) c.actif = fautes[0]; // fautes : première case de chacune
   curseur = (c.rep[c.actif] || '').length; symboles = false; maj = false;
   entete('Corrige', '');
-  scene.innerHTML = `<p class="consigne">Réécris les mots en orange, majuscules et accents compris. Tu peux ajouter ou enlever un mot.</p><div class="plateau" id="tab"></div>`;
+  scene.innerHTML = `<p class="consigne">Réécris ce qui est souligné en rouge, majuscules et accents compris. Tu peux ajouter ou enlever un mot.</p><div class="plateau" id="tab"></div>`;
   const suivantVide = () => fautes.find(i => !(i in c.rep));
   const dessiner = () => {
     const s = c.rep[c.actif] || '', i = c.actif;
@@ -248,10 +251,10 @@ function corrigees() {
   const err = p.errors.slice().sort((x, y) => x.i - y.i), par = new Map(err.map(e => [e.i, e])), bon = e => C.bonneReponse(e, c.rep[e.i]);
   const autour = (i, x) => estVide(i) ? `${t[i - 1]}${x.trim() ? (/^[,.…]/.test(x.trim()) ? '' : ' ') + x.trim() : ''} ${par.get(i + 1)?.right ?? t[i + 1] ?? ''}` : x;
   entete('Correction', `${a + n}/10`);
-  scene.innerHTML = `<p class="score"><strong>${n}<small>/5</small></strong><span>${n === 5 ? 'Tout est juste !' : n > 2 ? 'Bien joué. Lis les explications.' : 'Lis les explications, elles vont t’aider.'}</span></p><div class="plateau">${mur(i => { const e = C.fauteEn(p, i); return e ? (bon(e) ? 'trouve' : 'faux') + ' large' : ''; }, e => estVide(e.i) ? visible(e.right) : e.right)}</div>
+  scene.innerHTML = `<p class="score"><strong>${n}<small>/5</small></strong><span>${n === 5 ? 'Tout est juste.' : n > 2 ? 'Bien joué. Lis les explications.' : 'Lis les explications, elles vont t’aider.'}</span></p><div class="plateau">${mur(i => { const e = C.fauteEn(p, i); return e ? (bon(e) ? 'trouve' : 'faux') + ' large' : ''; }, e => estVide(e.i) ? visible(e.right) : e.right)}</div>
   <ul class="lecons">${err.map(e => {
     const r = c.rep[e.i], j = bon(e);
-    return `<li><div class="r"><span class="${j ? 'juste' : 'du'}">${esc(autour(e.i, j && !estVide(e.i) ? r.trim() : e.right))}</span>${j ? '' : r ? `<s>${esc(autour(e.i, r))}</s>` : '<span style="font-size:15px;font-weight:500">pas de réponse</span>'}</div><p>${esc(insecable(e.why || ''))}</p></li>`;
+    return `<li><div class="r"><span class="${j ? 'juste' : 'du'}">${esc(autour(e.i, j && !estVide(e.i) ? r.trim() : e.right))}</span>${j ? '' : r ? `<s>${esc(autour(e.i, r))}</s>` : '<span class="rien">pas de réponse</span>'}</div><p>${esc(insecable(e.why || ''))}</p></li>`;
   }).join('')}</ul>`;
   boutonPied('Suivant', finir);
 }
@@ -262,7 +265,7 @@ function radio() {
   const r = $('radio'); if (!r) return;
   const c = S.cur;
   r.innerHTML = `<button id="tout" class="${parle && c.mode === 'tout' ? 'on' : ''}">${parle && c.mode === 'tout' ? 'Arrêter' : 'Toute la phrase'}</button><button id="lent" aria-pressed="${!!c.lent}">Voix lente${c.lent ? ' : oui' : ''}</button>
-  <div class="trio"><button id="av" aria-label="Morceau précédent" ${c.bout ? '' : 'disabled'}>◀︎</button><button id="un" class="${parle && c.mode === 'un' ? 'on' : ''}">Morceau ${c.bout + 1} sur ${bouts.length}</button><button id="ap" aria-label="Morceau suivant" ${c.bout < bouts.length - 1 ? '' : 'disabled'}>▶︎</button></div>`;
+  <div class="trio"><button id="av" aria-label="Morceau précédent" ${c.bout ? '' : 'disabled'}>${trace(GAUCHE)}</button><button id="un" class="${parle && c.mode === 'un' ? 'on' : ''}">Morceau ${c.bout + 1} sur ${bouts.length}</button><button id="ap" aria-label="Morceau suivant" ${c.bout < bouts.length - 1 ? '' : 'disabled'}>${trace(DROITE)}</button></div>`;
   const un = () => { c.mode = 'un'; dire(bouts[c.bout]); sauver(); };
   $('tout').onclick = () => { if (parle && c.mode === 'tout') { taire(); return radio(); } c.mode = 'tout'; dire(C.correcte(parId.get(c.id)).join('')); };
   $('un').onclick = un;
@@ -293,7 +296,7 @@ function dictee() {
     if (!c.texte.trim() && !prevenu) { prevenu = true; return annoncer('Ta dictée est vide. Touche encore Suivant pour passer.'); }
     taire(); etape('dictee_corrigee');
   };
-  clavier('<div class="ligne" style="justify-content:flex-end;padding-bottom:6px"><button class="ok" id="ok" style="flex:1">Suivant</button></div>', {
+  clavier('<div class="ligne"><button class="ok seul" id="ok">Suivant</button></div>', {
     lire: () => c.texte, ecrire: s => { c.texte = s; prevenu = false; sauver(); }, dessiner, ok, max: 400 });
 }
 function dictee_corrigee() {
@@ -309,7 +312,7 @@ function dictee_corrigee() {
     if (g && !vus.has(g)) { vus.add(g); rappels.push([o, g.e]); }
     return colle + (o.lu ? `<s>${esc(o.lu)}</s> ` : '') + (o.bon ? `<span class="du">${esc(o.bon)}</span>` : '');
   }).join('');
-  scene.innerHTML = `<p class="score"><strong>${r.note}<small>/10</small></strong><span>${!c.texte.trim() ? 'Dictée non écrite.' : r.erreurs ? `${r.erreurs} erreur${r.erreurs > 1 ? 's' : ''}, un point chacune.` : 'Sans faute !'}</span></p><div class="copie">${texte}</div>${rappels.length && c.texte.trim() ? `<ul class="lecons">${rappels.map(([o, e]) => `<li><div class="r"><span class="du">${esc(o.bon)}</span></div><p>${esc(insecable(e.why || ''))}</p></li>`).join('')}</ul>` : ''}`;
+  scene.innerHTML = `<p class="score"><strong>${r.note}<small>/10</small></strong><span>${!c.texte.trim() ? 'Dictée non écrite.' : r.erreurs ? `${r.erreurs} erreur${r.erreurs > 1 ? 's' : ''}, un point chacune.` : 'Sans faute.'}</span></p><div class="copie">${texte}</div>${rappels.length && c.texte.trim() ? `<ul class="lecons">${rappels.map(([o, e]) => `<li><div class="r"><span class="du">${esc(o.bon)}</span></div><p>${esc(insecable(e.why || ''))}</p></li>`).join('')}</ul>` : ''}`;
   boutonPied('Suivant', finir);
 }
 function finir() {
@@ -323,7 +326,7 @@ function finir() {
 function bilan() {
   const c = S.cur, h = S.hist.find(x => x.t === c.t && x.j === c.j), n = C.total(h), gagne = C.reussie(h), nb = gagne ? C.derniereReussite(S.hist) : C.serie(S.hist, S.defi);
   tete.innerHTML = '';
-  scene.innerHTML = `<div class="bilan"><h1>${n === 10 ? 'Parfait !' : gagne ? 'Bravo, réussi !' : 'Dommage !'}</h1><p class="gros">${n}<small>/10</small></p>
+  scene.innerHTML = `<div class="bilan"><div class="affiche"><h1>${n === 10 ? 'Parfait' : gagne ? 'Bravo, réussi' : 'Dommage'}</h1><div><p class="gros" role="img" aria-label="${n} sur 10">${[...`${n}/10`].map(x => `<b class="${x === '/' ? 'barre' : ''}">${x}</b>`).join('')}</p><div class="lampes">${Array.from({ length: 10 }, (_, k) => `<i class="${k < n ? 'on' : ''}"></i>`).join('')}</div></div></div>
   <p class="consigne">${gagne ? (nb.length > 1 ? `Réussi en ${nb.length} parties. ` : 'Réussi du premier coup. ') + 'Envoie ton score\u00a0:' : `Il faut plus de 8/10 pour finir. ${nb.length > 1 ? `${nb.length} parties jouées, continue.` : 'Tente une nouvelle partie.'}`}</p>
   ${gagne ? envoi(nb) : ''}${h.j === 'fautes' ? `<table><tr><td>Fautes trouvées</td><td>${h.a}/5</td></tr><tr><td>Fautes corrigées</td><td>${h.b}/5</td></tr></table>` : ''}</div>`;
   boutonPied(gagne ? 'Terminer' : 'Nouvelle partie', gagne ? () => { S.cur = null; sauver(); accueil(); } : () => nouvelle(c.j));
@@ -342,7 +345,7 @@ function touches() {
   $('touches').innerHTML = (symboles ? SIGNES : LETTRES).map((l, r) => '<div class="rang">' + [...l].map(t => {
     const x = maj && /\p{L}/u.test(t) ? t.toUpperCase() : t;
     const cl = t === ' ' ? 'esp' : '⇧⌫#⏎'.includes(t) ? 'f' + (t === '⇧' && maj ? ' maj' : '') : !symboles && !r ? 'acc' : '';
-    return `<button data-t="${esc(x)}" class="${cl}" aria-label="${esc(noms[t] || x)}">${t === '#' ? (symboles ? 'abc' : '?123') : t === ' ' ? 'espace' : t === '⏎' ? 'OK' : esc(x)}</button>`;
+    return `<button data-t="${esc(x)}" class="${cl}" aria-label="${esc(noms[t] || x)}">${t === '#' ? (symboles ? 'abc' : '?123') : t === ' ' ? 'espace' : t === '⏎' ? 'OK' : t === '⇧' ? trace('M12 4l8 9h-4.500v6h-7v-6H4z') : t === '⌫' ? trace('M9 5h11v14H9l-6-7zM12 9.500l5 5M17 9.500l-5 5') : esc(x)}</button>`;
   }).join('') + '</div>').join('');
 }
 function taper(t) {
