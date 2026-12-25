@@ -18,7 +18,8 @@
   }
 
   // Tirage sans remise : une phrase vue ne revient qu'une fois toutes les autres passées.
-  function tirer(etat, ids, eviter = [], hasard = Math.random) {
+  // « prefere » choisit d'abord dans un groupe, tant qu'il y reste des phrases non vues.
+  function tirer(etat, ids, eviter = [], prefere = null, hasard = Math.random) {
     let vus = new Set(etat.seen);
     let reste = ids.filter(id => !vus.has(id));
     if (!reste.length) {
@@ -26,6 +27,8 @@
       reste = ids.filter(id => !eviter.includes(id));
       if (!reste.length) reste = ids.slice();
     }
+    const choix = prefere ? reste.filter(prefere) : [];
+    if (choix.length) reste = choix;
     const id = reste[Math.floor(hasard() * reste.length)];
     etat.seen.push(id);
     return id;
@@ -47,7 +50,7 @@
   function bonneReponse(err, saisie) {
     if (typeof saisie !== 'string' || saisie === '') return false;
     const espace = err.i % 2 === 1;
-    const n = s => espace ? norme(s).replace(/\s+/g, '') : norme(s).trim();
+    const n = s => espace ? norme(s).replace(/\s+/g, '') : norme(s).trim().replace(/\s+/g, ' ');
     return [err.right, ...(err.accept || [])].some(r => n(r) === n(saisie));
   }
   const noteCorrection = (p, rep) => p.errors.filter(e => bonneReponse(e, rep[e.i])).length;
@@ -117,36 +120,51 @@
     return sortie;
   }
 
+  // Chaque jeu est noté sur 10. Une partie : { t, j: 'fautes', a, b } ou { t, j: 'dictee', c }.
+  const total = h => h.j === 'dictee' ? h.c : h.a + h.b;
+  const reussie = h => total(h) > 8;
+  const vide = () => ({ v: 2, cycle: 0, seen: [], hist: [], cur: null, defi: null });
+
+  // Un jeu commencé reste imposé (« defi ») jusqu'à une note de plus de 8/10.
+  const serie = (hist, defi) => hist.filter(h => h.j === defi.j && h.t >= defi.t);
+  const defiFini = (hist, defi) => serie(hist, defi).some(reussie);
+
+  // La dernière réussite, avec les essais qui l'ont précédée depuis la réussite d'avant.
+  function derniereReussite(hist) {
+    const d = hist[hist.length - 1];
+    if (!d || !reussie(d)) return null;
+    const l = hist.filter(h => h.j === d.j && !h.ancien); let k = l.length - 1;
+    while (k > 0 && !reussie(l[k - 1])) k--;
+    return l.slice(Math.max(0, k));
+  }
+
+  function message(s, nom) {
+    const d = s[s.length - 1], n = s.length;
+    return `${nom} : j'ai eu ${total(d)}/10 !\n`
+      + (d.j === 'fautes' ? `Fautes trouvées ${d.a}/5, corrigées ${d.b}/5.\n` : '')
+      + (n === 1 ? 'Réussi du premier coup.' : `Réussi en ${n} parties${n > 10 ? ', les 10 dernières' : ''} : ${s.slice(-10).map(h => total(h) + '/10').join(', ')}.`);
+  }
+
+  // Première version du jeu : une partie enchaînait les deux jeux et comptait sur 20.
+  function migrer(e) {
+    if (!e || e.v !== 1) return e && e.v === 2 ? e : vide();
+    const hist = e.hist.flatMap(h => [{ t: h.t, j: 'fautes', a: h.a, b: h.b, ancien: 1 }, ...(h.c === null ? [] : [{ t: h.t, j: 'dictee', c: h.c, ancien: 1 }])]);
+    const c = e.cur; let cur = null;
+    if (c && ['reperer', 'reperees', 'corriger', 'corrigees'].includes(c.etape)) cur = { t: c.t, j: 'fautes', id: c.id, etape: c.etape, sel: c.sel, rep: c.rep, actif: c.actif, maj: c.maj };
+    if (c && c.etape === 'dictee') cur = { t: c.t, j: 'dictee', id: c.dictee, etape: 'dictee', texte: c.texte, lent: c.lent, bout: c.bout, maj: c.maj };
+    return { v: 2, cycle: e.cycle, seen: e.seen, hist, cur, defi: cur && { j: cur.j, t: cur.t } };
+  }
+
   // Réunit deux sauvegardes (téléphone et compte) sans perdre de phrase vue ni de partie.
   function fusion(a, b) {
-    if (!b || b.v !== 1) return a;
-    if (!a || a.v !== 1) return b;
+    a = migrer(a); b = migrer(b);
     const seen = a.cycle === b.cycle ? [...new Set([...a.seen, ...b.seen])] : (a.cycle > b.cycle ? a : b).seen;
-    const hist = [...new Map([...a.hist, ...b.hist].map(h => [h.t, h])).values()].sort((x, y) => x.t - y.t);
-    const finies = new Set(hist.map(h => h.t));
-    const cur = [a.cur, b.cur].filter(c => c && !finies.has(c.t)).sort((x, y) => (y.maj || 0) - (x.maj || 0))[0] || null;
-    return { v: 1, cycle: Math.max(a.cycle, b.cycle), seen: seen.slice(), hist, cur };
+    const hist = [...new Map([...a.hist, ...b.hist].map(h => [h.t + h.j, h])).values()].sort((x, y) => x.t - y.t);
+    const finies = new Set(hist.map(h => h.t + h.j));
+    const defi = [a.defi, b.defi].filter(d => d && !defiFini(hist, d)).sort((x, y) => y.t - x.t)[0] || null;
+    const cur = [a.cur, b.cur].filter(c => c && defi && c.j === defi.j && !finies.has(c.t + c.j)).sort((x, y) => (y.maj || 0) - (x.maj || 0))[0] || null;
+    return { v: 2, cycle: Math.max(a.cycle, b.cycle), seen: seen.slice(), hist, cur, defi };
   }
 
-  // Objectif : dépasser 15/20 (ou les trois quarts des points si l'appareil n'a pas de voix pour la dictée).
-  const total = h => h.a + h.b + (h.c || 0);
-  const surCombien = h => h.c === null ? 10 : 20;
-  const reussie = h => total(h) / surCombien(h) > 0.75;
-
-  // Parties jouées depuis la dernière réussite, la réussite qui clôt la série comprise.
-  function serie(hist) {
-    let k = hist.length - 1;
-    while (k > 0 && !reussie(hist[k - 1])) k--;
-    return hist.slice(Math.max(0, k));
-  }
-
-  function message(hist) {
-    const s = serie(hist), d = s[s.length - 1], n = s.length;
-    const notes = s.slice(-10).map(h => `${total(h)}/${surCombien(h)}`).join(', ');
-    return `Les 5 fautes : j'ai eu ${total(d)}/${surCombien(d)} !\n`
-      + `Fautes trouvées ${d.a}/5, corrigées ${d.b}/5${d.c === null ? '' : `, dictée ${d.c}/10`}.\n`
-      + (n === 1 ? 'Réussi du premier coup.' : `Réussi en ${n} parties${n > 10 ? ', les 10 dernières' : ''} : ${notes}.`);
-  }
-
-  root.Core = { total, surCombien, reussie, serie, message, NB_FAUTES, norme, phraseValide, correcte, tirer, reperees, noteReperage, bonneReponse, noteCorrection, comparer, morceaux, fusion };
+  root.Core = { total, reussie, vide, serie, defiFini, derniereReussite, message, NB_FAUTES, norme, phraseValide, correcte, tirer, reperees, noteReperage, bonneReponse, noteCorrection, comparer, morceaux, fusion };
 })(globalThis);

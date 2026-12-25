@@ -1,15 +1,16 @@
 {
 const C = globalThis.Core, $ = id => document.getElementById(id);
 const tete = $('tete'), scene = $('scene'), pied = $('pied');
-const CLE = 'les5fautes';
+const CLE = 'les5fautes-2', ANCIENNE = 'les5fautes';
+const insecable = s => String(s).replace(/« /g, '«\u00a0').replace(/ ([»:;!?])/g, '\u00a0$1');
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 let phrases = [], parId = new Map();
-let S = { v: 1, cycle: 0, seen: [], hist: [], cur: null };
+let S = C.vide();
 let maj = false, symboles = false, curseur = 0, prevenu = false;
 
 /* ---------- Sauvegarde : sur l'appareil, et sur le compte quand la page est ouverte dans Claude ---------- */
 let lancee = false, docCompte = null, ecriture = null, aEcrire = false;
-function lireLocal() { try { return JSON.parse(localStorage.getItem(CLE)); } catch { return null; } }
+function lireLocal() { try { return JSON.parse(localStorage.getItem(CLE) || localStorage.getItem(ANCIENNE)); } catch { return null; } }
 function sauver() {
   if (S.cur) S.cur.maj = Date.now();
   try { localStorage.setItem(CLE, JSON.stringify(S)); } catch { /* stockage refusé : la partie continue */ }
@@ -29,16 +30,18 @@ async function brancherCompte() {
     const [db, user] = await Promise.all([claude.use('db'), claude.use('user')]);
     const id = await user?.id?.();
     if (!db || !id) return;
-    const d = db.doc('data/users/' + id + '/partie');
     // on attend la réponse du serveur, pas la copie locale, avant d'écrire par-dessus
-    const snap = await new Promise((oui, non) => {
+    const lire = d => new Promise((oui, non) => {
       let fini, ok = false;
       fini = d.onSnapshot(x => { if (x.metadata.fromCache || ok) return; ok = true; oui(x); fini?.(); }, non);
       if (ok) fini();
     });
-    const enCours = lancee && S.cur;
+    const d = db.doc('data/users/' + id + '/partie-2');
+    let snap = await lire(d);
+    if (!snap.exists) snap = await lire(db.doc('data/users/' + id + '/partie'));
+    const { cur, defi } = S, enCours = lancee && cur;
     if (snap.exists) S = C.fusion(S, JSON.parse(snap.data().json));
-    if (enCours) S.cur = enCours;
+    if (enCours) { S.cur = cur; S.defi = defi; }
     docCompte = d; sauver();
   } catch { /* hors ligne ou non connecté : sauvegarde sur l'appareil seulement */ }
 }
@@ -99,8 +102,8 @@ function mur(classe, contenu, balise = 'button') {
 function etape(nom) { S.cur.etape = nom; prevenu = false; sauver(); afficher(); scene.scrollTop = 0; }
 
 /* ---------- Envoi du score : l'enfant choisit lui-même le contact, aucun numéro n'est dans le jeu ---------- */
-function envoi() {
-  const t = encodeURIComponent(C.message(S.hist)), ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+function envoi(essais) {
+  const t = encodeURIComponent(C.message(essais, jeu(essais[0].j).nom)), ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
   const wa = ios && !window.claude ? 'whatsapp://send?text=' + t : 'https://wa.me/?text=' + t;
   return `<div class="envoi"><a class="go" id="whatsapp" href="${wa}">WhatsApp</a><a class="go" id="sms" href="sms:${ios ? '&' : '?'}body=${t}">SMS</a></div>`;
 }
@@ -116,36 +119,47 @@ function roue() {
   const clous = mots.map((_, k) => `<circle cx="250" cy="10" r="6" fill="#ffc928" transform="rotate(${(k + .5) * 360 / n} 250 250)"/>`).join('');
   return `<div class="roue" aria-hidden="true"><svg viewBox="0 -24 500 524"><circle cx="250" cy="262" r="250" fill="#d79f00"/><g class="tourne" id="tourne"><circle cx="250" cy="250" r="250" fill="#15205c"/>${parts}${clous}<circle cx="250" cy="250" r="62" fill="#ffc928" stroke="#15205c" stroke-width="10"/><text x="250" y="272" text-anchor="middle" font-size="62" font-weight="800" fill="#15205c">5</text></g><path d="M230 -22h40l-20 48z" fill="#c9202f" stroke="#15205c" stroke-width="5" stroke-linejoin="round"/></svg></div>`;
 }
+// Ajouter un jeu : une ligne ici, son premier écran dans ECRANS, et sa note dans C.total.
+const HAUT_PARLEUR = '<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.5L12 18.500V5.500L7.500 9.500zM15.500 9a4 4 0 0 1 0 6M18.200 6.300a8 8 0 0 1 0 11.400"/></svg>';
+const JEUX = [
+  { j: 'fautes', nom: 'Les 5 fautes', dit: 'Trouve et corrige', signe: 'é', etape: 'reperer', neuf: () => ({ sel: [], rep: {}, actif: null }) },
+  { j: 'dictee', nom: 'La dictée', dit: 'Écoute et écris', signe: HAUT_PARLEUR, etape: 'dictee', neuf: () => ({ texte: '', lent: false, bout: 0 }), possible: () => synth && window.SpeechSynthesisUtterance },
+];
+const jeu = j => JEUX.find(x => x.j === j);
 function accueil() {
   tete.innerHTML = '';
-  const h = S.hist, total = C.total, gagne = h.length > 0 && C.reussie(h[h.length - 1]), enSerie = h.length > 0 && !gagne;
-  const pleines = h.filter(x => x.c !== null);
-  const vues = S.seen.filter(id => parId.has(id)).length;
-  scene.innerHTML = `<div class="accueil"><h1>Les 5 fautes</h1><p class="sous">Cinq fautes se cachent dans la phrase. Trouve-les, corrige-les, puis écris la dictée.</p>${enSerie ? `<p class="but">Objectif : plus de 15/20. Dernière note : ${total(h[h.length - 1])}/${C.surCombien(h[h.length - 1])}.</p>` : ''}${roue()}</div>`;
+  const vues = S.seen.filter(id => parId.has(id)).length, defi = S.defi, gagne = !defi && C.derniereReussite(S.hist);
+  scene.innerHTML = `<div class="accueil"><h1>${defi ? 'Va au bout !' : 'Choisis ton jeu'}</h1><p class="sous">${defi ? `Il te faut plus de 8/10 à «\u00a0${jeu(defi.j).nom}\u00a0» pour finir.` : 'Chaque jeu est noté sur 10. Il faut plus de 8 pour réussir.'}</p>${roue()}</div>`;
   pied.className = '';
-  pied.innerHTML = (h.length ? `<ul class="chiffres"><li><b>${h.length}</b>partie${h.length > 1 ? 's' : ''}</li>${pleines.length ? `<li><b>${Math.max(...pleines.map(total))}/20</b>record</li>` : ''}<li><b>${vues}/${phrases.length}</b>phrases vues</li></ul>` : '')
-    + `<button class="go" id="jouer">${S.cur && S.cur.etape !== 'bilan' ? 'Reprendre la partie' : enSerie ? 'Continuer' : 'Jouer'}</button>` + (gagne && !S.cur ? '<div id="envoi"><button class="go doux" id="renvoyer">Envoyer mon dernier score</button></div>' : '');
-  if ($('renvoyer')) $('renvoyer').onclick = () => { $('envoi').innerHTML = envoi(); };
-  $('jouer').onclick = () => {
+  pied.innerHTML = '<div class="jeux">' + JEUX.map(x => {
+    const notes = S.hist.filter(h => h.j === x.j).map(C.total), absent = x.possible && !x.possible(), bloque = defi && defi.j !== x.j;
+    const essais = defi && !bloque ? C.serie(S.hist, defi) : [];
+    const info = absent ? 'Cet appareil n’a pas de voix' : bloque ? `Finis d’abord «\u00a0${jeu(defi.j).nom}\u00a0»` : essais.length ? `Dernière note : ${C.total(essais[essais.length - 1])}/10` : defi ? 'Partie commencée' : notes.length ? `Record : ${Math.max(...notes)}/10` : x.dit;
+    return `<button class="jeu" id="jeu-${x.j}" ${absent || bloque ? 'disabled' : ''}><i>${x.signe}</i><span><b>${x.nom}</b>${info}</span>${defi && !bloque ? '<em>Continuer</em>' : ''}</button>`;
+  }).join('') + '</div>' + (gagne ? '<div id="envoi"><button class="go doux" id="renvoyer">Envoyer mon dernier score</button></div>' : vues ? `<p class="vues">${vues} phrase${vues > 1 ? 's' : ''} vue${vues > 1 ? 's' : ''} sur ${phrases.length}</p>` : '');
+  if (gagne) $('renvoyer').onclick = () => { $('envoi').innerHTML = envoi(gagne); };
+  JEUX.forEach(x => $('jeu-' + x.j).onclick = () => {
     if (S.cur && S.cur.etape !== 'bilan') return afficher();
     const calme = matchMedia('(prefers-reduced-motion: reduce)').matches;
     $('tourne').style.setProperty('--a', 360 + Math.round(Math.random() * 11) * 30 + 'deg');
-    $('jouer').disabled = true; setTimeout(nouvelle, calme ? 0 : 950);
-  };
+    pied.querySelectorAll('button').forEach(b => { b.disabled = true; });
+    setTimeout(() => nouvelle(x.j), calme ? 0 : 950);
+  });
 }
-function nouvelle() {
-  const ids = phrases.map(p => p.id);
-  const id = C.tirer(S, ids);
-  const dictee = C.tirer(S, ids, [id]);
-  S.cur = { t: Date.now(), id, dictee, etape: 'reperer', sel: [], rep: {}, actif: null, texte: '', lent: false, bout: 0 };
-  etape('reperer');
+function nouvelle(j) {
+  const t = Date.now(), x = jeu(j);
+  // Le français parlé revient une partie sur deux dans « Les 5 fautes » ; la dictée le lui laisse.
+  const oral = j === 'fautes' && Math.random() < 0.5, groupe = id => (parId.get(id).theme === 'oral') === oral;
+  if (!S.defi) S.defi = { j, t };
+  S.cur = { t, j, id: C.tirer(S, phrases.map(p => p.id), S.cur ? [S.cur.id] : [], groupe), etape: x.etape, ...x.neuf() };
+  etape(x.etape);
 }
 
 /* ---------- 1. Repérer ---------- */
 function reperer() {
   const c = S.cur;
   entete('Trouve les 5 fautes', '');
-  scene.innerHTML = `<p class="consigne">Touche les mots faux, et les espaces où la ponctuation est fausse.</p><div class="plateau"><div class="lampes" id="lampes" role="img"></div>${mur(i => [c.sel.includes(i) ? 'choisi' : '', true])}</div>`;
+  scene.innerHTML = `<p class="consigne">Touche les 5 fautes : un mot, une ponctuation, ou l’espace où il manque quelque chose.</p><div class="plateau"><div class="lampes" id="lampes" role="img"></div>${mur(i => [c.sel.includes(i) ? 'choisi' : '', true])}</div>`;
   const lampes = () => {
     $('lampes').innerHTML = Array.from({ length: 5 }, (_, k) => `<i class="${k < c.sel.length ? 'on' : ''}"></i>`).join('');
     $('lampes').setAttribute('aria-label', c.sel.length + ' choix sur 5');
@@ -194,6 +208,7 @@ function corriger() {
       k => fautes.includes(k) && c.rep[k] ? (estVide(k) ? dansGap(c.rep[k]) : c.rep[k]) : estVide(k) ? visible(t[k]) : t[k]);
     scene.querySelectorAll('.mur button').forEach(b => b.onclick = () => { valider(false); c.actif = +b.dataset.i; curseur = (c.rep[c.actif] || '').length; symboles = estVide(c.actif); maj = false; touches(); dessiner(); });
     const montre = x => estVide(i) ? esc(x).replace(/ /g, '␣') : esc(x);
+    $('champ').classList.toggle('long', s.length + t[i].length > 18);
     $('champ').innerHTML = `<s>${esc(estVide(i) ? t[i - 1] + ' ' + (visible(t[i]) || '…') + ' ' + (t[i + 1] || '') : t[i])}</s><span>${montre(s.slice(0, curseur))}<i class="curs"></i>${montre(s.slice(curseur))}</span>${estVide(i) && !s ? '<small>Signe, ou espace si rien</small>' : ''}`;
     const reste = fautes.filter(k => !(k in c.rep) && k !== c.actif);
     $('ok').textContent = reste.length ? 'OK' : 'Suivant';
@@ -212,7 +227,7 @@ function corriger() {
     etape('corrigees');
   };
   clavier(`<div class="ligne"><div class="champ" id="champ" aria-label="Ta correction"></div><button class="ok" id="ok">OK</button></div>`, {
-    lire: () => c.rep[c.actif] || '', ecrire: s => { c.rep[c.actif] = s; prevenu = false; sauver(); }, dessiner, ok, max: 40 });
+    lire: () => c.rep[c.actif] || '', ecrire: s => { c.rep[c.actif] = s; prevenu = false; sauver(); }, dessiner, ok, max: 70 });
 }
 function corrigees() {
   const c = S.cur, p = phrase(), t = p.tokens, n = C.noteCorrection(p, c.rep), a = C.noteReperage(p, c.sel);
@@ -222,9 +237,9 @@ function corrigees() {
   scene.innerHTML = `<p class="score"><strong>${n}<small>/5</small></strong><span>${n === 5 ? 'Tout est juste !' : n > 2 ? 'Bien joué. Lis les explications.' : 'Lis les explications, elles vont t’aider.'}</span></p><div class="plateau">${mur(i => [par.has(i) ? (bon(par.get(i)) ? 'trouve large' : 'faux large') : '', false], i => estVide(i) ? visible(par.get(i)?.right ?? t[i]) : par.get(i)?.right ?? t[i])}</div>
   <ul class="lecons">${err.map(e => {
     const r = c.rep[e.i], j = bon(e);
-    return `<li><div class="r"><span class="${j ? 'juste' : 'du'}">${esc(autour(e.i, j && !estVide(e.i) ? r.trim() : e.right))}</span>${j ? '' : r ? `<s>${esc(autour(e.i, r))}</s>` : '<span style="font-size:15px;font-weight:500">pas de réponse</span>'}</div><p>${esc(e.why || '')}</p></li>`;
+    return `<li><div class="r"><span class="${j ? 'juste' : 'du'}">${esc(autour(e.i, j && !estVide(e.i) ? r.trim() : e.right))}</span>${j ? '' : r ? `<s>${esc(autour(e.i, r))}</s>` : '<span style="font-size:15px;font-weight:500">pas de réponse</span>'}</div><p>${esc(insecable(e.why || ''))}</p></li>`;
   }).join('')}</ul>`;
-  boutonPied('Passer à la dictée', () => { curseur = 0; etape('dictee'); });
+  boutonPied('Suivant', finir);
 }
 
 /* ---------- 3. Dictée ---------- */
@@ -235,7 +250,7 @@ function radio() {
   r.innerHTML = `<button id="tout" class="${parle && c.mode === 'tout' ? 'on' : ''}">${parle && c.mode === 'tout' ? 'Arrêter' : 'Toute la phrase'}</button><button id="lent" aria-pressed="${!!c.lent}">Voix lente${c.lent ? ' : oui' : ''}</button>
   <div class="trio"><button id="av" aria-label="Morceau précédent" ${c.bout ? '' : 'disabled'}>◀︎</button><button id="un" class="${parle && c.mode === 'un' ? 'on' : ''}">Morceau ${c.bout + 1} sur ${bouts.length}</button><button id="ap" aria-label="Morceau suivant" ${c.bout < bouts.length - 1 ? '' : 'disabled'}>▶︎</button></div>`;
   const un = () => { c.mode = 'un'; dire(bouts[c.bout]); sauver(); };
-  $('tout').onclick = () => { if (parle && c.mode === 'tout') { taire(); return radio(); } c.mode = 'tout'; dire(C.correcte(parId.get(c.dictee)).join('')); };
+  $('tout').onclick = () => { if (parle && c.mode === 'tout') { taire(); return radio(); } c.mode = 'tout'; dire(C.correcte(parId.get(c.id)).join('')); };
   $('un').onclick = un;
   $('av').onclick = () => { c.bout--; un(); };
   $('ap').onclick = () => { c.bout++; un(); };
@@ -243,13 +258,9 @@ function radio() {
 }
 function dictee() {
   const c = S.cur;
-  bouts = C.morceaux(C.correcte(parId.get(c.dictee)));
+  bouts = C.morceaux(C.correcte(parId.get(c.id)));
   c.bout = Math.min(c.bout, bouts.length - 1);
   entete('Dictée', '');
-  if (!synth || !window.SpeechSynthesisUtterance) {
-    scene.innerHTML = '<p class="consigne">Cet appareil n’a pas de voix pour dicter. La partie est notée sur 10.</p>';
-    return boutonPied('Voir mon score', () => { c.sansVoix = true; terminer(null); });
-  }
   symboles = false; maj = false; curseur = c.texte.length;
   scene.innerHTML = `<div class="radio" id="radio"></div><div class="feuille" id="feuille" aria-label="Ta dictée"></div><p class="note">La ponctuation est dite quand tu écoutes par morceaux. Monte le son du téléphone.</p>`;
   radio();
@@ -266,18 +277,13 @@ function dictee() {
   };
   const ok = () => {
     if (!c.texte.trim() && !prevenu) { prevenu = true; return annoncer('Ta dictée est vide. Touche encore Suivant pour passer.'); }
-    taire(); const r = C.comparer(C.correcte(parId.get(c.dictee)).join(''), c.texte); terminer(r.note);
+    taire(); etape('dictee_corrigee');
   };
   clavier('<div class="ligne" style="justify-content:flex-end;padding-bottom:6px"><button class="ok" id="ok" style="flex:1">Suivant</button></div>', {
     lire: () => c.texte, ecrire: s => { c.texte = s; prevenu = false; sauver(); }, dessiner, ok, max: 400 });
 }
-function terminer(note) {
-  const c = S.cur, p = phrase();
-  if (!S.hist.some(h => h.t === c.t)) S.hist.push({ t: c.t, a: C.noteReperage(p, c.sel), b: C.noteCorrection(p, c.rep), c: note });
-  c.note = note; etape(note === null ? 'bilan' : 'dictee_corrigee');
-}
 function dictee_corrigee() {
-  const c = S.cur, p = parId.get(c.dictee), jus = C.correcte(p), r = C.comparer(jus.join(''), c.texte);
+  const c = S.cur, p = parId.get(c.id), jus = C.correcte(p), r = C.comparer(jus.join(''), c.texte);
   entete('Dictée corrigée', '');
   // position de chaque piège dans la phrase, pour rappeler la règle quand il a été raté
   let pos = 0; const pieges = jus.map((t, i) => { const d = pos; pos += t.length; const e = p.errors.find(x => x.i === i); return e && { e, d, f: pos }; }).filter(Boolean);
@@ -289,16 +295,24 @@ function dictee_corrigee() {
     if (g && !vus.has(g)) { vus.add(g); rappels.push([o, g.e]); }
     return colle + (o.lu ? `<s>${esc(o.lu)}</s> ` : '') + (o.bon ? `<span class="du">${esc(o.bon)}</span>` : '');
   }).join('');
-  scene.innerHTML = `<p class="score"><strong>${r.note}<small>/10</small></strong><span>${!c.texte.trim() ? 'Dictée non écrite.' : r.erreurs ? `${r.erreurs} erreur${r.erreurs > 1 ? 's' : ''}, un point chacune.` : 'Sans faute !'}</span></p><div class="copie">${texte}</div>${rappels.length && c.texte.trim() ? `<ul class="lecons">${rappels.map(([o, e]) => `<li><div class="r"><span class="du">${esc(o.bon)}</span></div><p>${esc(e.why || '')}</p></li>`).join('')}</ul>` : ''}`;
-  boutonPied('Voir mon score', () => etape('bilan'));
+  scene.innerHTML = `<p class="score"><strong>${r.note}<small>/10</small></strong><span>${!c.texte.trim() ? 'Dictée non écrite.' : r.erreurs ? `${r.erreurs} erreur${r.erreurs > 1 ? 's' : ''}, un point chacune.` : 'Sans faute !'}</span></p><div class="copie">${texte}</div>${rappels.length && c.texte.trim() ? `<ul class="lecons">${rappels.map(([o, e]) => `<li><div class="r"><span class="du">${esc(o.bon)}</span></div><p>${esc(insecable(e.why || ''))}</p></li>`).join('')}</ul>` : ''}`;
+  boutonPied('Suivant', finir);
+}
+function finir() {
+  const c = S.cur, p = phrase();
+  if (!S.hist.some(h => h.t === c.t && h.j === c.j)) S.hist.push(c.j === 'dictee'
+    ? { t: c.t, j: c.j, c: C.comparer(C.correcte(p).join(''), c.texte).note }
+    : { t: c.t, j: c.j, a: C.noteReperage(p, c.sel), b: C.noteCorrection(p, c.rep) });
+  if (S.defi && C.defiFini(S.hist, S.defi)) S.defi = null;
+  etape('bilan');
 }
 function bilan() {
-  const c = S.cur, h = S.hist.find(x => x.t === c.t), n = C.total(h), sur = C.surCombien(h), gagne = C.reussie(h), essais = C.serie(S.hist).length;
+  const c = S.cur, h = S.hist.find(x => x.t === c.t && x.j === c.j), n = C.total(h), gagne = C.reussie(h), nb = gagne ? C.derniereReussite(S.hist) : C.serie(S.hist, S.defi);
   tete.innerHTML = '';
-  scene.innerHTML = `<div class="bilan"><h1>${n === sur ? 'Parfait !' : gagne ? 'Objectif atteint !' : 'Encore une !'}</h1><p class="gros">${n}<small>/${sur}</small></p>
-  <p class="consigne">${gagne ? (essais > 1 ? `Réussi en ${essais} parties. ` : 'Réussi du premier coup. ') + 'Envoie ton score\u00a0:' : `Il faut plus de ${sur === 20 ? '15/20' : '7,5/10'} pour finir. ${essais > 1 ? `${essais} parties jouées, continue.` : 'Continue avec une autre phrase.'}`}</p>
-  ${gagne ? envoi() : ''}<table><tr><td>Fautes trouvées</td><td>${h.a}/5</td></tr><tr><td>Fautes corrigées</td><td>${h.b}/5</td></tr>${h.c === null ? '' : `<tr><td>Dictée</td><td>${h.c}/10</td></tr>`}</table></div>`;
-  boutonPied(gagne ? 'Terminer' : 'Nouvelle phrase', gagne ? () => { S.cur = null; sauver(); accueil(); } : nouvelle);
+  scene.innerHTML = `<div class="bilan"><h1>${n === 10 ? 'Parfait !' : gagne ? 'Bravo, réussi !' : 'Dommage !'}</h1><p class="gros">${n}<small>/10</small></p>
+  <p class="consigne">${gagne ? (nb.length > 1 ? `Réussi en ${nb.length} parties. ` : 'Réussi du premier coup. ') + 'Envoie ton score\u00a0:' : `Il faut plus de 8/10 pour finir. ${nb.length > 1 ? `${nb.length} parties jouées, continue.` : 'Tente une nouvelle partie.'}`}</p>
+  ${gagne ? envoi(nb) : ''}${h.j === 'fautes' ? `<table><tr><td>Fautes trouvées</td><td>${h.a}/5</td></tr><tr><td>Fautes corrigées</td><td>${h.b}/5</td></tr></table>` : ''}</div>`;
+  boutonPied(gagne ? 'Terminer' : 'Nouvelle partie', gagne ? () => { S.cur = null; sauver(); accueil(); } : () => nouvelle(c.j));
 }
 
 /* ---------- Clavier intégré : aucun champ natif, donc ni correction ni suggestion d'iOS ---------- */
@@ -371,7 +385,9 @@ async function demarrer() {
   }
   parId = new Map(phrases.map(p => [p.id, p]));
   await Promise.race([brancherCompte(), new Promise(r => setTimeout(r, 6000))]);
-  if (S.cur && !(parId.has(S.cur.id) && parId.has(S.cur.dictee) && ECRANS[S.cur.etape])) S.cur = null;
+  if (S.cur && !(parId.has(S.cur.id) && ECRANS[S.cur.etape])) S.cur = null;
+  const d = S.defi && jeu(S.defi.j);
+  if (S.defi && (!d || d.possible && !d.possible())) S.defi = S.cur = null; // jeu impossible sur cet appareil : on ne bloque pas les autres
   lancee = true;
   accueil();
 }
