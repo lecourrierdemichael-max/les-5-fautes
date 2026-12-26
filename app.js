@@ -112,8 +112,9 @@ function mur(classe, texte, touchable = () => false) {
 function etape(nom) { S.cur.etape = nom; prevenu = false; sauver(); afficher(); scene.scrollTop = 0; }
 
 /* ---------- Envoi du score : l'enfant choisit lui-même le contact, aucun numéro n'est dans le jeu ---------- */
+const RECAP = 'https://lecourrierdemichael-max.github.io/les-5-fautes/recap.html#';
 function envoi(essais) {
-  const t = encodeURIComponent(C.message(essais, jeu(essais[0].j).nom)), ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  const t = encodeURIComponent(`${C.message(essais, jeu(essais[0].j).nom)}\nLe détail de mes fautes :\n${RECAP}${C.lien(essais, S.hist)}`), ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
   const wa = ios && !window.claude ? 'whatsapp://send?text=' + t : 'https://wa.me/?text=' + t;
   return `<div class="envoi"><a class="go" id="whatsapp" href="${wa}">WhatsApp</a><a class="go" id="sms" href="sms:${ios ? '&' : '?'}body=${t}">SMS</a></div>`;
 }
@@ -236,13 +237,6 @@ function corriger() {
   clavier(`<div class="ligne"><div class="champ" id="champ" aria-label="Ta correction"></div><button class="ok" id="ok">OK</button></div>`, {
     lire: () => c.rep[c.actif] || '', ecrire: s => { c.rep[c.actif] = s; prevenu = false; sauver(); }, dessiner, ok, max: 70 });
 }
-// La forme écrite, avec ses voisins corrigés quand la faute est dans un espace : « crois que je ».
-function forme(p, e, texte) {
-  if (!estVide(e.i)) return texte.trim();
-  const mots = k => (C.fauteEn(p, k)?.right ?? p.tokens[k] ?? '').trim().split(/ +/), apres = mots(e.i + 1)[0], t = texte.trim();
-  const milieu = t.endsWith(' ' + apres) ? t.slice(0, -apres.length - 1) : t; // il a pu réécrire aussi le mot qui suit
-  return `${mots(e.i - 1).pop()}${!milieu || /^[,.…]/.test(milieu) ? '' : ' '}${milieu} ${apres}`;
-}
 const REPONSES = {
   juste: ['Juste', (lu, bon) => `Tu as écrit ${bon}, c’est la bonne réponse.`],
   vide: ['Pas de réponse', (lu, bon) => `Il fallait écrire ${bon}.`],
@@ -263,7 +257,7 @@ function corrigees() {
     $('tab').innerHTML = mur(i => { const f = C.fauteEn(p, i); return f ? `${C.bonneReponse(f, c.rep[f.i]) ? 'trouve' : 'faux'}${f === e ? ' vise' : ''}` : ''; }, f => estVide(f.i) ? visible(f.right) && f.right : f.right, i => !!C.fauteEn(p, i));
     scene.querySelectorAll('.mur button').forEach(b => b.onclick = () => montrer(err.indexOf(C.fauteEn(p, +b.dataset.i))));
     pied.className = 'regle';
-    pied.innerHTML = `<div class="texte" aria-live="polite"><p class="verdict ${quoi === 'juste' ? 'juste' : 'du'}"><b>${titre}</b><span>Faute ${k + 1} sur 5</span></p><p>${dire(cite(forme(p, e, lu)), cite(forme(p, e, bon)))}</p><p class="pourquoi">${si ? esc(insecable(si)) + ' ' : ''}${esc(insecable(e.why || ''))}</p></div>
+    pied.innerHTML = `<div class="texte" aria-live="polite"><p class="verdict ${quoi === 'juste' ? 'juste' : 'du'}"><b>${titre}</b><span>Faute ${k + 1} sur 5</span></p><p>${dire(cite(C.forme(p, e, lu)), cite(C.forme(p, e, bon)))}</p><p class="pourquoi">${si ? esc(insecable(si)) + ' ' : ''}${esc(insecable(e.why || ''))}</p></div>
     <div class="suite">${k ? `<button class="go doux" id="avant" aria-label="Faute précédente">${trace(GAUCHE, 24)}</button>` : ''}<button class="go" id="suivant">${k < 4 ? 'Faute suivante' : 'Voir ma note'}</button></div>`;
     if (k) $('avant').onclick = () => montrer(k - 1);
     $('suivant').onclick = () => k < 4 ? montrer(k + 1) : finir();
@@ -313,16 +307,13 @@ function dictee() {
     lire: () => c.texte, ecrire: s => { c.texte = s; prevenu = false; sauver(); }, dessiner, ok, max: 400 });
 }
 function dictee_corrigee() {
-  const c = S.cur, p = parId.get(c.id), jus = C.correcte(p), r = C.comparer(jus.join(''), c.texte);
+  const c = S.cur, r = C.corrigerDictee(parId.get(c.id), c.texte);
   entete('Dictée corrigée', '');
-  // position de chaque piège dans la phrase, pour rappeler la règle quand il a été raté
-  let pos = 0; const pieges = jus.map((t, i) => { const d = pos; pos += t.length; const e = p.errors.find(x => x.i === i); return e && { e, d, f: pos }; }).filter(Boolean);
   const vus = new Set(), rappels = [];
   const texte = r.ops.map(o => {
     const colle = /^[,.)…]$/.test(o.bon || o.lu) ? '' : ' ';
     if (o.ok) return colle + `<span class="juste">${esc(o.bon)}</span>`;
-    const g = o.at >= 0 && pieges.find(x => o.at >= x.d && o.at < x.f);
-    if (g && !vus.has(g)) { vus.add(g); rappels.push([o, g.e]); }
+    if (o.e && !vus.has(o.e)) { vus.add(o.e); rappels.push([o, o.e]); }
     return colle + (o.lu ? `<s>${esc(o.lu)}</s> ` : '') + (o.bon ? `<span class="du">${esc(o.bon)}</span>` : '');
   }).join('');
   scene.innerHTML = `<p class="score"><strong>${r.note}<small>/10</small></strong><span>${!c.texte.trim() ? 'Dictée non écrite.' : r.erreurs ? `${r.erreurs} erreur${r.erreurs > 1 ? 's' : ''}, un point chacune.` : 'Sans faute.'}</span></p><div class="copie">${texte}</div>${rappels.length && c.texte.trim() ? `<ul class="lecons">${rappels.map(([o, e]) => `<li><div class="r"><span class="du">${esc(o.bon)}</span>${o.lu ? `<s>${esc(o.lu)}</s>` : ''}</div><p>${esc(insecable(e.why || ''))}</p></li>`).join('')}</ul>` : ''}`;
@@ -331,8 +322,9 @@ function dictee_corrigee() {
 function finir() {
   const c = S.cur, p = phrase();
   if (!S.hist.some(h => h.t === c.t && h.j === c.j)) S.hist.push(c.j === 'dictee'
-    ? { t: c.t, j: c.j, c: C.comparer(C.correcte(p).join(''), c.texte).note }
-    : { t: c.t, j: c.j, a: C.noteReperage(p, c.sel), b: C.noteCorrection(p, c.rep) });
+    ? { t: c.t, j: c.j, c: C.comparer(C.correcte(p).join(''), c.texte).note, ...C.detail(p, c) }
+    : { t: c.t, j: c.j, a: C.noteReperage(p, c.sel), b: C.noteCorrection(p, c.rep), ...C.detail(p, c) });
+  S.hist.slice(0, -60).forEach(h => { delete h.s; delete h.f; }); // le récapitulatif ne lit que les dernières parties
   if (S.defi && C.defiFini(S.hist, S.defi)) S.defi = null;
   etape('bilan');
 }
@@ -417,6 +409,9 @@ async function demarrer() {
   await Promise.race([brancherCompte(), new Promise(r => setTimeout(r, 6000))]);
   // Les cases de la phrase ont changé depuis : la partie déjà notée va au résultat, l'autre reprend au début, sur la même phrase.
   const c = S.cur, p = c?.j === 'fautes' && parId.get(c.id);
+  // Une partie finie avec la version d'avant, encore à l'écran : on en garde le détail pour le récapitulatif.
+  const finie = c?.etape === 'bilan' && parId.has(c.id) && (!p || c.cases === C.empreinte(p)) && S.hist.find(h => h.t === c.t && h.j === c.j && !h.s);
+  if (finie) Object.assign(finie, C.detail(parId.get(c.id), c));
   if (p && c.cases !== C.empreinte(p)) {
     if (c.cases !== undefined || p.groupe || p.theme === 'oral') Object.assign(c, S.hist.some(h => h.t === c.t && h.j === c.j) ? { etape: 'bilan' } : { etape: 'reperer', sel: [], rep: {}, actif: null });
     c.cases = C.empreinte(p);
