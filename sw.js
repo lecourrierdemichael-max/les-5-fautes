@@ -1,5 +1,5 @@
 // Joue sans réseau : la version en ligne d'abord, la copie gardée sinon.
-const CACHE = 'les5fautes-9';
+const CACHE = 'les5fautes-10';
 const FICHIERS = ['./', 'index.html', 'style.css', 'core.js', 'partage.js', 'app.js', 'recap.html', 'recap.js', 'phrases.json', 'atkinson.woff2', 'bricolage.woff2', 'manifest.webmanifest', 'icone-180.png', 'icone-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FICHIERS.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(l => Promise.all(l.filter(k => k.startsWith('les5fautes-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));

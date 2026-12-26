@@ -88,10 +88,12 @@
   }
   const noteReperage = (p, sel) => reperees(p, sel).size;
 
+  // Le guillemet ouvrant collé à un mot n'est pas à réécrire.
+  const nu = s => s.replace(/^\s*«\s*/, '');
   function bonneReponse(err, saisie) {
     if (typeof saisie !== 'string' || saisie === '') return false;
     const espace = err.i % 2 === 1;
-    const n = s => espace ? norme(s).replace(/\s+/g, '') : norme(s).trim().replace(/\s+/g, ' ');
+    const n = s => espace ? norme(s).replace(/\s+/g, '') : nu(norme(s)).trim().replace(/\s+/g, ' ');
     return [err.right, ...(err.accept || [])].some(r => n(r) === n(saisie));
   }
   const noteCorrection = (p, rep) => p.errors.filter(e => bonneReponse(e, rep[e.i])).length;
@@ -100,7 +102,7 @@
   function verdict(p, e, saisie) {
     if (bonneReponse(e, saisie)) return 'juste';
     if (!saisie) return 'vide';
-    const net = s => norme(s).trim().replace(/\s+/g, ' '), sans = s => net(s).normalize('NFD').replace(/\p{M}/gu, ''), lu = net(saisie);
+    const net = s => (e.i % 2 ? norme(s) : nu(norme(s))).trim().replace(/\s+/g, ' '), sans = s => net(s).normalize('NFD').replace(/\p{M}/gu, ''), lu = net(saisie);
     if (lu === net(original(p, e))) return 'gardee';
     const bons = [e.right, ...(e.accept || [])];
     if (bons.some(b => net(b).toLowerCase() === lu.toLowerCase())) return 'majuscule';
@@ -219,5 +221,5 @@
     return { v: 2, cycle: Math.max(a.cycle, b.cycle), seen: seen.slice(), hist, cur, defi };
   }
 
-  root.Core = { total, reussie, vide, serie, defiFini, derniereReussite, message, NB_FAUTES, norme, phraseValide, preparer, empreinte, fauteEn, original, correcte, tirer, reperees, noteReperage, bonneReponse, verdict, noteCorrection, comparer, morceaux, fusion };
+  root.Core = { nu, total, reussie, vide, serie, defiFini, derniereReussite, message, NB_FAUTES, norme, phraseValide, preparer, empreinte, fauteEn, original, correcte, tirer, reperees, noteReperage, bonneReponse, verdict, noteCorrection, comparer, morceaux, fusion };
 })(globalThis);

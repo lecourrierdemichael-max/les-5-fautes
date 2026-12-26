@@ -24,10 +24,10 @@
 
   // La forme écrite, avec ses voisins corrigés quand la faute est dans un espace : « crois que je ».
   function forme(p, e, texte) {
-    if (e.i % 2 === 0) return texte.trim();
+    if (e.i % 2 === 0) return C.nu(texte).trim();
     const mots = k => (C.fauteEn(p, k)?.right ?? p.tokens[k] ?? '').trim().split(/ +/), apres = mots(e.i + 1)[0], t = texte.trim();
     const milieu = t.endsWith(' ' + apres) ? t.slice(0, -apres.length - 1) : t; // il a pu réécrire aussi le mot qui suit
-    return `${mots(e.i - 1).pop()}${!milieu || /^[,.…]/.test(milieu) ? '' : ' '}${milieu} ${apres}`.trim();
+    return `${C.nu(mots(e.i - 1).pop())}${!milieu || /^[,.…]/.test(milieu) ? '' : ' '}${milieu} ${apres}`.trim();
   }
 
   // La dictée comparée à la phrase, chaque erreur reliée au piège de la phrase où elle tombe, s'il y en a un.
