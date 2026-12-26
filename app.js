@@ -103,7 +103,7 @@ function mur(classe, texte, touchable = () => false) {
   }
   const tuile = ([i, mot, vide]) => {
     const nom = vide ? `Espace ${mot ? 'avec ' + mot + ' ' : ''}après ${estVide(i) ? t[i - 1] : t[i]}` : mot, b = touchable(i) ? 'button' : 'span';
-    return `<${b} class="t ${vide ? 'vide' : 'mot'} ${classe(i)}" data-i="${i}" aria-label="${esc(nom)}">${esc(mot)}</${b}>`;
+    return `<${b} class="t ${vide ? 'vide' + (mot.length > 2 ? ' serre' : '') : 'mot'} ${classe(i)}" data-i="${i}" aria-label="${esc(nom)}">${esc(mot)}</${b}>`;
   };
   let h = '';
   for (let k = 0; k < cases.length; k += 2) h += `<span class="duo">${tuile(cases[k])}${cases[k + 1] ? tuile(cases[k + 1]) : ''}</span>`;
@@ -348,7 +348,7 @@ function bilan() {
 /* ---------- Clavier intégré : aucun champ natif, donc ni correction ni suggestion d'iOS ---------- */
 let K = null;
 const LETTRES = ['éèêàâçùûîô', 'azertyuiop', 'qsdfghjklm', '⇧wxcvbn\'⌫', '#-, .⏎'];
-const SIGNES = ['1234567890', ',;:.!?…-\'', '«»()ëïüœ⌫', '#, .⏎'];
+const SIGNES = ['1234567890', ',:.!?…-\'', '«»()ëïüœ⌫', '#, .⏎'];
 function clavier(haut, k) {
   K = k; pied.className = 'clavier'; pied.innerHTML = haut + '<div id="touches"></div>';
   $('ok').onclick = k.ok; touches(); k.dessiner();
